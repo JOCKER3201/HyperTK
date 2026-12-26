@@ -1,0 +1,10 @@
+# A three-finger swipe to the right as libinput delivers it
+# (doc/user/gestures.rst: begin, updates of the fingers' centre, end).
+# Hyprland 0.57.2 considers a swipe once the summed delta reaches 5 on an
+# axis: offsets 2 and 4 stay below it, 6 passes it at the third update.
+0 swipe-begin 3
+10 swipe-update 3 2 0
+20 swipe-update 3 2 0
+30 swipe-update 3 2 0
+40 swipe-update 3 2 0
+50 swipe-end 3 0

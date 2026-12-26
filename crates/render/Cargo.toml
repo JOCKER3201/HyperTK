@@ -1,0 +1,30 @@
+[package]
+name = "hypertk-render"
+description = "Vulkan renderer of HyperTK's scene"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+hypertk-core.workspace = true
+hypertk-scene.workspace = true
+hypertk-shaders.workspace = true
+hypertk-text.workspace = true
+hypertk-vk.workspace = true
+log.workspace = true
+
+[build-dependencies]
+# The renderer's own shaders (SDF rectangles, images, glyphs, blur, the
+# ShaderEffect vertex stage) compile at build time.
+hypertk-shaders = { workspace = true, features = ["compiler"] }
+
+[dev-dependencies]
+# Reference images of the render tests.
+png.workspace = true
+
+[[test]]
+name = "render"
+# Vulkan tests run their cases one after another in `main` (lavapipe is
+# selected before any thread starts).
+harness = false

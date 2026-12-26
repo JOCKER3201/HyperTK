@@ -1,0 +1,19 @@
+[package]
+name = "hypertk-text"
+description = "Fonts, shaping, rasterisation and paragraph layout for HyperTK"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+fontconfig-parser.workspace = true
+harfrust.workspace = true
+hypertk-core.workspace = true
+log.workspace = true
+png.workspace = true
+rustix.workspace = true
+skrifa.workspace = true
+unicode-bidi.workspace = true
+unicode-linebreak.workspace = true
+unicode-segmentation.workspace = true

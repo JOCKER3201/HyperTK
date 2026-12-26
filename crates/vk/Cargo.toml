@@ -1,0 +1,28 @@
+[package]
+name = "hypertk-vk"
+description = "Vulkan context for HyperTK: device by DRM node, memory, dmabuf images, synchronisation"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+# The loader is opened at run time (ash's default `loaded` feature); no Vulkan library is linked.
+ash.workspace = true
+libc.workspace = true
+log.workspace = true
+rustix.workspace = true
+
+# GPU tests run their cases one after another in `main` (docs/API.md section 2).
+[[test]]
+name = "lavapipe"
+harness = false
+
+[[test]]
+name = "syncobj"
+harness = false
+
+# Runs on the real GPU only when HYPERTK_TEST_REAL_GPU=1.
+[[test]]
+name = "real_gpu"
+harness = false

@@ -1,0 +1,15 @@
+[package]
+name = "hypertk-evdev"
+description = "A libevdev-compatible evdev layer for HyperTK, ported from libevdev and written against the kernel input uapi"
+version.workspace = true
+edition.workspace = true
+# Moved from HyperWM on 2026-12-26 with its license (LICENSES/BSD-3-Clause-HyperWM.txt); a port of libevdev
+# (MIT, LICENSES/MIT-libevdev.txt).
+license = "BSD-3-Clause"
+rust-version.workspace = true
+
+[dependencies]
+rustix = { version = "1.1", default-features = false, features = ["std", "fs", "event", "time", "net"] }
+
+[dev-dependencies]
+rustix = { version = "1.1", default-features = false, features = ["std", "event", "time", "fs", "pipe"] }

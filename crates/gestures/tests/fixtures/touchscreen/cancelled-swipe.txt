@@ -1,0 +1,19 @@
+# HyperTK, no upstream counterpart: a test fixture written from the documented
+# bottomswipe events (HyperDE's patch 0004: "bottomswipe>>cancel  the touch
+# was cancelled"): a swipe from the bottom edge whose touch is cancelled
+# decides nothing.
+# output 1920 1080 1
+0 down 2 960 1070
+0 frame
+16 motion 2 960 1040
+16 frame
+32 motion 2 960 1010
+32 frame
+48 motion 2 960 980
+48 frame
+64 motion 2 960 950
+64 frame
+80 motion 2 960 920
+80 frame
+96 cancel 2
+96 frame

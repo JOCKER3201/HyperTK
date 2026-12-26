@@ -1,0 +1,14 @@
+# doc/user/gestures.rst, three-finger swipe: holds of 1, 2 and 3 fingers,
+# each cancelled by the next finger, then the motion cancels the 3-finger
+# hold and a swipe of 3 begins.
+0 hold-begin 1
+20 hold-end 1 1
+20 hold-begin 2
+40 hold-end 2 1
+40 hold-begin 3
+80 hold-end 3 1
+80 swipe-begin 3
+90 swipe-update 3 -3 0
+100 swipe-update 3 -3 0
+110 swipe-update 3 -3 0
+120 swipe-end 3 0

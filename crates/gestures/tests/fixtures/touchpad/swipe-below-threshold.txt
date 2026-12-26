@@ -1,0 +1,7 @@
+# A swipe whose summed delta never reaches 5 on either axis: nothing is
+# recognised, so nothing is emitted, also not at its end.
+0 swipe-begin 3
+10 swipe-update 3 1.5 1
+20 swipe-update 3 1.5 1
+30 swipe-update 3 1.5 2.5
+40 swipe-end 3 0

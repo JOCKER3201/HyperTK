@@ -1,0 +1,25 @@
+# HyperTK, no upstream counterpart: a test fixture written from a documented run.
+# NEXT-CHANGES entry 7 (the nested session's played swipes): a quick swipe
+# from the bottom edge, 280 px in about 0.13 s, never brought the overview in
+# and went home. As the QML shell's `navigation replay` recording
+# (bottomswipe>>begin,MON,0,960,1075 then move,T,0,-40*i, end,128,0,-280)
+# converted to touches.
+# output 1920 1080 1
+0 down 0 960 1075
+0 frame
+16 motion 0 960 1035
+16 frame
+32 motion 0 960 995
+32 frame
+48 motion 0 960 955
+48 frame
+64 motion 0 960 915
+64 frame
+80 motion 0 960 875
+80 frame
+96 motion 0 960 835
+96 frame
+112 motion 0 960 795
+112 frame
+128 up 0
+128 frame

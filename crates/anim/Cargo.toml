@@ -1,0 +1,11 @@
+[package]
+name = "hypertk-anim"
+description = "Interpolators, animators on the frame clock, springs, fling and scrollers for HyperTK (Android ports)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+hypertk-core.workspace = true
+log.workspace = true

@@ -1,0 +1,4 @@
+# HyperTK test fixture, no upstream counterpart: a minimal Compose file
+# (libX11 Compose format, as libxkbcommon reads it) for the keyboard tests.
+<dead_acute> <e> : "é" eacute
+<dead_acute> <a> : "á" aacute

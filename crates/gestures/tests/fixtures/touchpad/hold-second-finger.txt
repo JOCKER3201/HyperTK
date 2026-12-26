@@ -1,0 +1,7 @@
+# doc/user/gestures.rst, two-finger scroll: finger 1 down gives hold begin
+# (1); finger 2 down gives hold cancel (1) and hold begin (2); motion of
+# both gives hold cancel (2) and pointer axis events.
+0 hold-begin 1
+40 hold-end 1 1
+40 hold-begin 2
+90 hold-end 2 1

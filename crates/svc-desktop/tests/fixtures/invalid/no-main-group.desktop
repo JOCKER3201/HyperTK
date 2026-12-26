@@ -1,0 +1,5 @@
+# HyperTK, no upstream counterpart: a fixture written from the Desktop Entry Specification 1.5.
+[Something Else]
+Type=Application
+Name=Wrong
+Exec=true

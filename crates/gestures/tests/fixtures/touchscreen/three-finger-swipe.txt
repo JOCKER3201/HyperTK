@@ -1,0 +1,37 @@
+# HyperTK, no upstream counterpart: a synthetic fixture, the fingers' changes
+# of one moment closed by a frame as libinput's touch frame closes them:
+# three fingers move up 10 px every 10 ms; the middle one lifts first.
+# output 1920 1080 1
+0 down 0 800 600
+0 down 1 900 600
+0 down 2 1000 600
+0 frame
+10 motion 0 800 590
+10 motion 1 900 590
+10 motion 2 1000 590
+10 frame
+20 motion 0 800 580
+20 motion 1 900 580
+20 motion 2 1000 580
+20 frame
+30 motion 0 800 570
+30 motion 1 900 570
+30 motion 2 1000 570
+30 frame
+40 motion 0 800 560
+40 motion 1 900 560
+40 motion 2 1000 560
+40 frame
+50 motion 0 800 550
+50 motion 1 900 550
+50 motion 2 1000 550
+50 frame
+60 motion 0 800 540
+60 motion 1 900 540
+60 motion 2 1000 540
+60 frame
+70 up 1
+70 frame
+80 up 0
+80 up 2
+80 frame

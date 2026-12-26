@@ -1,0 +1,41 @@
+#version 450
+// HyperTK, no upstream counterpart: the first half of the peak detector's
+// reduction (src/player/peak.rs). 256 invocations; each takes every 256th
+// block of the measurement and writes its largest mean and its total to
+// the state buffer's partial results.
+
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+
+layout(set = 1, binding = 0, std430) buffer PeakState {
+    float frame_peak;
+    float frame_average;
+    float peak;
+    float average;
+    uint frames;
+    uint reserved0;
+    uint reserved1;
+    uint reserved2;
+    vec2 partials[256];
+} state;
+
+layout(set = 1, binding = 1, std430) buffer Blocks {
+    vec2 blocks[];
+};
+
+void main() {
+    uint index = gl_GlobalInvocationID.x;
+    if (index >= 256u) {
+        return;
+    }
+    int blocks_x = (int(p.dst_rect.z) + 7) / 8;
+    int blocks_y = (int(p.dst_rect.w) + 7) / 8;
+    uint count = uint(blocks_x * blocks_y);
+    float largest = 0.0;
+    float total = 0.0;
+    for (uint i = index; i < count; i += 256u) {
+        vec2 entry = blocks[i];
+        largest = max(largest, entry.x);
+        total = total + entry.y;
+    }
+    state.partials[index] = vec2(largest, total);
+}

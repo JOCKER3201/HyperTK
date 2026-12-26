@@ -1,0 +1,6 @@
+# A four-finger swipe up (libinput's y grows downwards: up is negative).
+0 swipe-begin 4
+10 swipe-update 4 0.5 -3
+20 swipe-update 4 0.5 -3
+30 swipe-update 4 0 -3
+40 swipe-end 4 0

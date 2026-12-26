@@ -1,0 +1,13 @@
+# A fourth finger lands during a three-finger swipe. libinput never changes
+# a gesture's finger count (doc/user/gestures.rst): it ends the three-finger
+# swipe cancelled and begins a four-finger one.
+0 swipe-begin 3
+10 swipe-update 3 3 0
+20 swipe-update 3 3 0
+30 swipe-update 3 3 0
+40 swipe-end 3 1
+40 swipe-begin 4
+50 swipe-update 4 4 0
+60 swipe-update 4 4 0
+70 swipe-update 4 4 0
+80 swipe-end 4 0

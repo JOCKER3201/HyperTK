@@ -1,0 +1,121 @@
+# HyperTK, no upstream counterpart: a test fixture written from a documented run.
+# NEXT-CHANGES entry 7: a slow swipe with a rest had the overview following
+# and open after the lift. Here 0.6 px/ms up to 520 px (past the overview
+# point of 450 dp), then a rest of 400 ms before the lift: the pause keeps
+# the overview (tst_navigation_gesture: a rest that began only after the
+# point has been passed keeps it open).
+# output 1920 1080 1
+0 down 1 700 1075
+0 frame
+16 motion 1 700 1065.4
+16 frame
+32 motion 1 700 1055.8
+32 frame
+48 motion 1 700 1046.2
+48 frame
+64 motion 1 700 1036.6
+64 frame
+80 motion 1 700 1027
+80 frame
+96 motion 1 700 1017.4
+96 frame
+112 motion 1 700 1007.8
+112 frame
+128 motion 1 700 998.2
+128 frame
+144 motion 1 700 988.6
+144 frame
+160 motion 1 700 979
+160 frame
+176 motion 1 700 969.4
+176 frame
+192 motion 1 700 959.8
+192 frame
+208 motion 1 700 950.2
+208 frame
+224 motion 1 700 940.6
+224 frame
+240 motion 1 700 931
+240 frame
+256 motion 1 700 921.4
+256 frame
+272 motion 1 700 911.8
+272 frame
+288 motion 1 700 902.2
+288 frame
+304 motion 1 700 892.6
+304 frame
+320 motion 1 700 883
+320 frame
+336 motion 1 700 873.4
+336 frame
+352 motion 1 700 863.8
+352 frame
+368 motion 1 700 854.2
+368 frame
+384 motion 1 700 844.6
+384 frame
+400 motion 1 700 835
+400 frame
+416 motion 1 700 825.4
+416 frame
+432 motion 1 700 815.8
+432 frame
+448 motion 1 700 806.2
+448 frame
+464 motion 1 700 796.6
+464 frame
+480 motion 1 700 787
+480 frame
+496 motion 1 700 777.4
+496 frame
+512 motion 1 700 767.8
+512 frame
+528 motion 1 700 758.2
+528 frame
+544 motion 1 700 748.6
+544 frame
+560 motion 1 700 739
+560 frame
+576 motion 1 700 729.4
+576 frame
+592 motion 1 700 719.8
+592 frame
+608 motion 1 700 710.2
+608 frame
+624 motion 1 700 700.6
+624 frame
+640 motion 1 700 691
+640 frame
+656 motion 1 700 681.4
+656 frame
+672 motion 1 700 671.8
+672 frame
+688 motion 1 700 662.2
+688 frame
+704 motion 1 700 652.6
+704 frame
+720 motion 1 700 643
+720 frame
+736 motion 1 700 633.4
+736 frame
+752 motion 1 700 623.8
+752 frame
+768 motion 1 700 614.2
+768 frame
+784 motion 1 700 604.6
+784 frame
+800 motion 1 700 595
+800 frame
+816 motion 1 700 585.4
+816 frame
+832 motion 1 700 575.8
+832 frame
+848 motion 1 700 566.2
+848 frame
+864 motion 1 700 556.6
+864 frame
+880 motion 1 700 547
+880 frame
+1280 up 1
+1280 frame

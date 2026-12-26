@@ -1,0 +1,16 @@
+# HyperTK, no upstream counterpart: a test fixture written from a documented run.
+# NEXT-CHANGES entry 20: a 40 px pull from the right edge sprang back closed
+# (the shell's decision); it is still a swipe from the right edge.
+# output 1366 768 1
+0 down 0 1363 400
+0 frame
+16 motion 0 1353 400
+16 frame
+32 motion 0 1343 400
+32 frame
+48 motion 0 1333 400
+48 frame
+64 motion 0 1323 400
+64 frame
+200 up 0
+200 frame

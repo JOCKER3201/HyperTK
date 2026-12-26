@@ -1,0 +1,29 @@
+[package]
+name = "hypertk-svc-polkit"
+description = "HyperTK's polkit authentication agent: the AuthenticationAgent interface and the conversation with the agent helper"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+futures-lite.workspace = true
+hypertk-core.workspace = true
+hypertk-dbus.workspace = true
+# getpwuid_r and getgrgid_r (names of unix-user and unix-group identities;
+# both libcs have them, rustix has no user database).
+libc.workspace = true
+log.workspace = true
+rustix.workspace = true
+zbus.workspace = true
+
+[dev-dependencies]
+async-io.workspace = true
+hypertk-dbus = { workspace = true, features = ["testing"] }
+
+# This test binary is also the fake polkit-agent-helper-1: its main acts as
+# the helper when HYPERTK_FAKE_POLKIT_HELPER is set
+# (docs/api/hypertk-svc-polkit.md section 6).
+[[test]]
+name = "agent"
+harness = false

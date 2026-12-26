@@ -1,0 +1,85 @@
+# HyperTK, no upstream counterpart: a test fixture written from a documented run.
+# NEXT-CHANGES entry 19: on a 10.1-inch 800x1280 portrait screen, a finger
+# pulled up from 18 px above the bottom edge opened the overview. Here 300 px
+# up in 600 ms at an ordinary pace.
+# output 800 1280 1
+0 down 0 400 1262
+0 frame
+16 motion 0 400 1253.9
+16 frame
+32 motion 0 400 1245.8
+32 frame
+48 motion 0 400 1237.7
+48 frame
+64 motion 0 400 1229.6
+64 frame
+80 motion 0 400 1221.5
+80 frame
+96 motion 0 400 1213.4
+96 frame
+112 motion 0 400 1205.2
+112 frame
+128 motion 0 400 1197.1
+128 frame
+144 motion 0 400 1189
+144 frame
+160 motion 0 400 1180.9
+160 frame
+176 motion 0 400 1172.8
+176 frame
+192 motion 0 400 1164.7
+192 frame
+208 motion 0 400 1156.6
+208 frame
+224 motion 0 400 1148.5
+224 frame
+240 motion 0 400 1140.4
+240 frame
+256 motion 0 400 1132.3
+256 frame
+272 motion 0 400 1124.2
+272 frame
+288 motion 0 400 1116.1
+288 frame
+304 motion 0 400 1107.9
+304 frame
+320 motion 0 400 1099.8
+320 frame
+336 motion 0 400 1091.7
+336 frame
+352 motion 0 400 1083.6
+352 frame
+368 motion 0 400 1075.5
+368 frame
+384 motion 0 400 1067.4
+384 frame
+400 motion 0 400 1059.3
+400 frame
+416 motion 0 400 1051.2
+416 frame
+432 motion 0 400 1043.1
+432 frame
+448 motion 0 400 1035
+448 frame
+464 motion 0 400 1026.9
+464 frame
+480 motion 0 400 1018.8
+480 frame
+496 motion 0 400 1010.6
+496 frame
+512 motion 0 400 1002.5
+512 frame
+528 motion 0 400 994.4
+528 frame
+544 motion 0 400 986.3
+544 frame
+560 motion 0 400 978.2
+560 frame
+576 motion 0 400 970.1
+576 frame
+592 motion 0 400 962
+592 frame
+600 motion 0 400 962
+600 frame
+600 up 0
+600 frame

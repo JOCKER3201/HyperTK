@@ -1,0 +1,18 @@
+[package]
+name = "hypertk-svc-hardware"
+description = "HyperTK's hardware services: backlight, LEDs, rfkill, IIO sensors, switches and gamepads, with every sysfs and /dev root a parameter"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+hypertk-core.workspace = true
+hypertk-dbus.workspace = true
+log.workspace = true
+rustix.workspace = true
+zbus.workspace = true
+
+[dev-dependencies]
+futures-lite.workspace = true
+hypertk-dbus = { workspace = true, features = ["testing"] }

@@ -1,0 +1,26 @@
+[package]
+name = "hypertk-dbus"
+description = "zbus connections on HyperTK's local executor: name watching, property caches, an ObjectManager client and main-thread interfaces"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[features]
+# `hypertk_dbus::testing`: a private dbus-daemon for the tests of other crates.
+testing = []
+
+[dependencies]
+futures-lite.workspace = true
+hypertk-core.workspace = true
+log.workspace = true
+zbus.workspace = true
+
+[dev-dependencies]
+# The integration tests use `hypertk_dbus::testing`.
+hypertk-dbus = { workspace = true, features = ["testing"] }
+
+# Sets DBUS_SESSION_BUS_ADDRESS, which needs a single-threaded process.
+[[test]]
+name = "shared_bus"
+harness = false

@@ -1,0 +1,24 @@
+[package]
+name = "hypertk-core"
+description = "HyperTK's event loop, timers, wakers, signals, file watches and local async executor"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+async-task.workspace = true
+libc.workspace = true
+log.workspace = true
+rustix.workspace = true
+
+[dev-dependencies]
+# Tests: futures woken from async-io's reactor thread (as zbus's are) run on the local executor.
+async-io.workspace = true
+futures-lite.workspace = true
+
+# Process-directed signals and SIGCHLD need a process without other threads
+# (libtest's threads would receive them), so this test has its own `main`.
+[[test]]
+name = "process_signals"
+harness = false

@@ -1,0 +1,19 @@
+[package]
+name = "hypertk-shaders"
+description = "Build-time GLSL to SPIR-V for HyperTK, with uniform block reflection"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[features]
+# The build-time compiler (naga). Build scripts enable it in their
+# [build-dependencies]; the runtime tables need no naga.
+compiler = ["dep:naga"]
+
+[dependencies]
+naga = { workspace = true, optional = true }
+
+[dev-dependencies]
+# The tests exercise the compiler: the crate itself with `compiler` on.
+hypertk-shaders = { path = ".", features = ["compiler"] }

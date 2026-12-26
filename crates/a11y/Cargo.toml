@@ -1,0 +1,49 @@
+[package]
+name = "hypertk-a11y"
+description = "The accessibility tree of HyperTK over AT-SPI (accesskit, accesskit_unix) and the AT-SPI client that follows other applications' focused text"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+accesskit.workspace = true
+accesskit_unix.workspace = true
+# The AT-SPI client (batch 6): the proxies and the role and state tables of
+# atspi 0.29 (Apache-2.0 OR MIT), the same release accesskit_unix uses; no
+# atspi-connection (not needed: the connection is hypertk-dbus's).
+atspi.workspace = true
+futures-lite.workspace = true
+hypertk-core.workspace = true
+# The session bus and the accessibility bus on the loop's executor.
+hypertk-dbus.workspace = true
+log.workspace = true
+unicode-segmentation.workspace = true
+zbus.workspace = true
+
+[dev-dependencies]
+async-io.workspace = true
+# The AT-SPI client's tests: a private session bus and accessibility bus.
+hypertk-dbus = { workspace = true, features = ["testing"] }
+rustix.workspace = true
+
+# Both tests need a private session bus and the process-wide accesskit thread
+# (which binds to the first session bus it sees): each has its own `main`,
+# sets the environment before any thread exists and runs the scenario of
+# `tests/common` once. `atspi_system` uses the installed at-spi-bus-launcher
+# and registry daemon, `atspi_stub` serves the AT-SPI services itself.
+[[test]]
+name = "atspi_system"
+harness = false
+
+[[test]]
+name = "atspi_stub"
+harness = false
+
+# The AT-SPI client against a private session bus (org.a11y.Bus,
+# org.a11y.Status), a private accessibility bus (a registry stub) and a
+# fixture application served with zbus; the default harness, each test with
+# buses of its own (the client takes its bus explicitly, nothing reads the
+# environment).
+[[test]]
+name = "focus_client"

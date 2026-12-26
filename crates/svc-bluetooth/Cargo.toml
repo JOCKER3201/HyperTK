@@ -1,0 +1,18 @@
+[package]
+name = "hypertk-svc-bluetooth"
+description = "HyperTK's BlueZ client: adapters, devices, batteries and the pairing agent"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+futures-lite.workspace = true
+hypertk-core.workspace = true
+hypertk-dbus.workspace = true
+log.workspace = true
+zbus.workspace = true
+
+[dev-dependencies]
+async-io.workspace = true
+hypertk-dbus = { workspace = true, features = ["testing"] }

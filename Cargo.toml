@@ -1,0 +1,127 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/core",
+    "crates/vk",
+    "crates/shaders",
+    "crates/scene",
+    "crates/render",
+    "crates/text",
+    "crates/present",
+    "crates/input",
+    "crates/evdev",
+    "crates/libinput",
+    "crates/uevent",
+    "crates/wayland-client",
+    "crates/protocols",
+    "crates/gvariant",
+    "crates/gvdb",
+    "crates/dconf",
+    "crates/anim",
+    "crates/image",
+    "crates/color",
+    "crates/a11y",
+    "crates/svc-hyprland",
+    "crates/svc-desktop",
+    "crates/dbus",
+    "crates/svc-wayland",
+    "crates/svc-system",
+    "crates/svc-hardware",
+    "crates/svc-network",
+    "crates/svc-bluetooth",
+    "crates/svc-polkit",
+    "crates/pipewire",
+    "crates/gestures",
+    "crates/video",
+    "crates/svc-pam",
+    "crates/hypertk",
+    "crates/demo",
+    "xtask",
+]
+
+[workspace.package]
+version = "0.0.1"
+edition = "2024"
+license = "Apache-2.0"
+rust-version = "1.99"
+
+[workspace.dependencies]
+# HyperTK
+hypertk = { path = "crates/hypertk" }
+hypertk-core = { path = "crates/core" }
+hypertk-vk = { path = "crates/vk" }
+hypertk-shaders = { path = "crates/shaders" }
+hypertk-scene = { path = "crates/scene" }
+hypertk-render = { path = "crates/render" }
+hypertk-text = { path = "crates/text" }
+hypertk-present = { path = "crates/present" }
+hypertk-input = { path = "crates/input" }
+# The input stack, moved from HyperWM on 2026-12-26 (BSD-3-Clause, LICENSES/BSD-3-Clause-HyperWM.txt).
+hypertk-evdev = { path = "crates/evdev" }
+hypertk-libinput = { path = "crates/libinput" }
+hypertk-uevent = { path = "crates/uevent" }
+hypertk-wayland-client = { path = "crates/wayland-client" }
+hypertk-protocols = { path = "crates/protocols" }
+hypertk-gvariant = { path = "crates/gvariant" }
+hypertk-gvdb = { path = "crates/gvdb" }
+hypertk-dconf = { path = "crates/dconf" }
+hypertk-anim = { path = "crates/anim" }
+hypertk-image = { path = "crates/image" }
+hypertk-color = { path = "crates/color" }
+hypertk-a11y = { path = "crates/a11y" }
+hypertk-svc-hyprland = { path = "crates/svc-hyprland" }
+hypertk-svc-desktop = { path = "crates/svc-desktop" }
+hypertk-dbus = { path = "crates/dbus" }
+hypertk-svc-wayland = { path = "crates/svc-wayland" }
+hypertk-svc-system = { path = "crates/svc-system" }
+hypertk-svc-hardware = { path = "crates/svc-hardware" }
+hypertk-svc-network = { path = "crates/svc-network" }
+hypertk-svc-bluetooth = { path = "crates/svc-bluetooth" }
+hypertk-svc-polkit = { path = "crates/svc-polkit" }
+hypertk-pipewire = { path = "crates/pipewire" }
+hypertk-gestures = { path = "crates/gestures" }
+hypertk-video = { path = "crates/video" }
+hypertk-svc-pam = { path = "crates/svc-pam" }
+
+# HyperWM's foundations, from the sibling repository
+hyperwm-utils = { path = "../hyperwm/crates/utils" }
+hyperwm-wayland-server = { path = "../hyperwm/crates/wayland-server" }
+hyperwm-scanner = { path = "../hyperwm/crates/scanner" }
+# HyperWM's port of libxkbcommon 1.13.2 (keymaps, state, keysyms, compose).
+hyperwm-xkb = { path = "../hyperwm/crates/xkb" }
+
+# Third party: permissive only, checked by `cargo xtask license-check`
+# The accessibility tree over AT-SPI; accesskit_unix on async-io, like zbus here.
+accesskit = "0.25"
+accesskit_unix = { version = "0.24", default-features = false, features = ["async-io"] }
+# The AT-SPI client of hypertk-a11y: the proxies and the role and state tables only
+# (Apache-2.0 OR MIT), the same release accesskit_unix uses.
+atspi = { version = "0.29", default-features = false, features = ["proxies"] }
+ash = "0.38"
+async-io = "2"
+# The local executor of hypertk-core (tasks woken from any thread through an eventfd).
+async-task = "4"
+fontconfig-parser = "0.5"
+futures-lite = "2"
+harfrust = "0.12"
+image-webp = "0.2"
+libc = "0.2"
+log = "0.4"
+# naga 30.0.1's GLSL frontend does not build without wgsl-in (a cfg bug upstream).
+naga = { version = "30", features = ["glsl-in", "wgsl-in", "spv-out"] }
+png = "0.18"
+quick-xml = "0.41"
+# SVG rendering (re-exports usvg and tiny-skia); 0.51 is Apache-2.0 OR MIT. No text: icons
+# carry their text as paths, and fontdb/rustybuzz would duplicate hypertk-text.
+resvg = { version = "0.51", default-features = false, features = ["raster-images", "svgz"] }
+rustix = { version = "1.1", features = ["event", "fs", "mm", "net", "pipe", "process", "stdio", "time"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# skrifa 0.44 shares read-fonts 0.41 with harfrust 0.12.
+skrifa = "0.44"
+unicode-bidi = "0.3"
+unicode-linebreak = "0.1"
+unicode-segmentation = "1"
+zune-jpeg = "0.5"
+# The same zbus as HyperWM's seat: one D-Bus stack in a process that links both.
+zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }

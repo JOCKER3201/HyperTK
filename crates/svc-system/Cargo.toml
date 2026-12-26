@@ -1,0 +1,21 @@
+[package]
+name = "hypertk-svc-system"
+description = "HyperTK's system services over D-Bus: logind, UPower, power profiles, MPRIS, the notification server, the system tray and DBusMenu"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+futures-lite.workspace = true
+hypertk-core.workspace = true
+hypertk-dbus.workspace = true
+hypertk-image.workspace = true
+log.workspace = true
+rustix.workspace = true
+serde.workspace = true
+zbus.workspace = true
+
+[dev-dependencies]
+async-io.workspace = true
+hypertk-dbus = { workspace = true, features = ["testing"] }

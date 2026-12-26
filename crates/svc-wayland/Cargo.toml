@@ -1,0 +1,35 @@
+[package]
+name = "hypertk-svc-wayland"
+description = "HyperTK's Wayland services: foreign toplevels, live thumbnails, screen capture, output colour descriptions, idle, gamma and CTM, clipboard management"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+futures-lite.workspace = true
+hypertk-core.workspace = true
+hypertk-image.workspace = true
+hypertk-protocols.workspace = true
+hypertk-render.workspace = true
+hypertk-scene.workspace = true
+hypertk-vk.workspace = true
+hypertk-wayland-client.workspace = true
+hyperwm-utils.workspace = true
+log.workspace = true
+# Screenshots written as files.
+png.workspace = true
+rustix.workspace = true
+
+[dev-dependencies]
+# Rig tests: an App with windows (surfaces for idle inhibitors, windows to
+# capture) on the connection the services bind to.
+hypertk = { workspace = true, features = ["testing"] }
+# A fake compositor on a thread (HyperWM's server core), as hypertk-protocols' tests run it.
+hyperwm-wayland-server.workspace = true
+
+# The GPU test of external textures: lavapipe must be chosen while the process
+# is single-threaded (`hypertk_vk::testing::use_lavapipe`).
+[[test]]
+name = "capture_gpu"
+harness = false

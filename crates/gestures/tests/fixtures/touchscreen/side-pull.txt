@@ -1,0 +1,58 @@
+# HyperTK, no upstream counterpart: a test fixture written from a documented run.
+# NEXT-CHANGES entry 20: on a 13-inch 1366x768 landscape screen, a finger
+# played from 3 px off the right edge, 500 px to the left, opened all apps.
+# output 1366 768 1
+0 down 0 1363 400
+0 frame
+16 motion 0 1343 400
+16 frame
+32 motion 0 1323 400
+32 frame
+48 motion 0 1303 400
+48 frame
+64 motion 0 1283 400
+64 frame
+80 motion 0 1263 400
+80 frame
+96 motion 0 1243 400
+96 frame
+112 motion 0 1223 400
+112 frame
+128 motion 0 1203 400
+128 frame
+144 motion 0 1183 400
+144 frame
+160 motion 0 1163 400
+160 frame
+176 motion 0 1143 400
+176 frame
+192 motion 0 1123 400
+192 frame
+208 motion 0 1103 400
+208 frame
+224 motion 0 1083 400
+224 frame
+240 motion 0 1063 400
+240 frame
+256 motion 0 1043 400
+256 frame
+272 motion 0 1023 400
+272 frame
+288 motion 0 1003 400
+288 frame
+304 motion 0 983 400
+304 frame
+320 motion 0 963 400
+320 frame
+336 motion 0 943 400
+336 frame
+352 motion 0 923 400
+352 frame
+368 motion 0 903 400
+368 frame
+384 motion 0 883 400
+384 frame
+400 motion 0 863 400
+400 frame
+416 up 0
+416 frame

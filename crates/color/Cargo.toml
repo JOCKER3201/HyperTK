@@ -1,0 +1,9 @@
+[package]
+name = "hypertk-color"
+description = "Port of Material Color Utilities for HyperTK: HCT, quantizers, score, palettes, dynamic schemes"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]

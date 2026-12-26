@@ -1,0 +1,7 @@
+# HyperTK, no upstream counterpart: a fixture written from the Desktop Entry Specification 1.5.
+[Desktop Entry]
+Type=Application
+Name=Escapes\sand\\more
+Comment=line\none\ttab\rreturn \q unknown
+Exec=true
+OnlyShowIn=GNOME;KDE;

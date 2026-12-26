@@ -1,0 +1,36 @@
+# HyperTK, no upstream counterpart: a fixture written from the Desktop Entry Specification 1.5.
+[Desktop Entry]
+Version=1.5
+Type=Application
+Name=Text Editor
+Name[de]=Texteditor
+Name[de_AT]=Texteditor (Österreich)
+Name[sr]=Uređivač
+Name[sr@Latn]=Uredjivac
+Name[sr_YU]=Уређивач (YU)
+Name[sr_YU@Latn]=Uredjivac (YU)
+GenericName=Editor
+Comment=Edit text files; with semicolons\; kept
+Comment[de]=Textdateien bearbeiten
+Icon=accessories-text-editor
+TryExec=sh
+Exec=sh -c "exit 0" %F
+Path=/tmp
+Terminal=false
+StartupNotify=true
+StartupWMClass=TextEditor
+MimeType=text/plain;text/x-c;
+Categories=Utility;TextEditor;
+Keywords=text;editor;
+Keywords[de]=Text;Editor;Bearbeiten;
+Actions=new-window;private;
+PrefersNonDefaultGPU=false
+
+[Desktop Action new-window]
+Name=New Window
+Name[de]=Neues Fenster
+Exec=sh -c "exit 0" --new-window
+
+[Desktop Action private]
+Name=Private Window
+Exec=sh -c "exit 0" --private

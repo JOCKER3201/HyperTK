@@ -1,0 +1,5 @@
+# Two fingers moving apart: scale 1.2 is recognised as a pinch out.
+0 pinch-begin 2
+10 pinch-update 2 0 0 1.05 0
+20 pinch-update 2 0 0 1.2 0
+30 pinch-end 2 0

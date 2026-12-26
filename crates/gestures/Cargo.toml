@@ -1,0 +1,18 @@
+[package]
+name = "hypertk-gestures"
+description = "HyperTK's gesture recognition for touchpads and touchscreens, without a UI dependency (shared with HyperWM)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[features]
+# The toolkit's motion-event model (`motion::PointerCoords`, `Scroll`,
+# `MotionInput`), the gesture detectors and `VelocityTracker::add_movement`,
+# moved here from hypertk-input, which enables this feature and re-exports
+# them. They use `hypertk_core::geom::Point`; without the feature the crate
+# stays in layer A (no layer-B dependency) for HyperWM.
+toolkit = ["dep:hypertk-core"]
+
+[dependencies]
+hypertk-core = { workspace = true, optional = true }

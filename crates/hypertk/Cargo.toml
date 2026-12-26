@@ -1,0 +1,42 @@
+[package]
+name = "hypertk"
+description = "HyperTK, the UI toolkit of HyperDE's Rust desktop"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[features]
+# `hypertk::testing`: headless windows for the tests of crates that build on
+# the toolkit (always compiled for the crate's own tests).
+testing = []
+
+[dependencies]
+hypertk-a11y.workspace = true
+hypertk-anim.workspace = true
+hypertk-core.workspace = true
+hypertk-dconf.workspace = true
+# ToVariant/FromVariant for dconf-backed props (settings.rs).
+hypertk-gvariant.workspace = true
+hypertk-image.workspace = true
+hypertk-input.workspace = true
+hypertk-present.workspace = true
+hypertk-protocols.workspace = true
+hypertk-render.workspace = true
+hypertk-scene.workspace = true
+hypertk-shaders.workspace = true
+hypertk-text.workspace = true
+hypertk-vk.workspace = true
+hypertk-wayland-client.workspace = true
+hyperwm-utils.workspace = true
+log.workspace = true
+rustix.workspace = true
+# The IPC wire format (ipc.rs).
+serde_json.workspace = true
+# Grapheme and word boundaries of the text field (text_input.rs).
+unicode-segmentation.workspace = true
+
+[dev-dependencies]
+# The crate's integration tests use `hypertk::testing` (feature `testing`).
+hypertk = { workspace = true, features = ["testing"] }
+hyperwm-wayland-server.workspace = true

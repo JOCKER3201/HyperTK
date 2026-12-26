@@ -1,0 +1,67 @@
+{
+"mice": [
+    {
+        "address": "0x5600b0000000",
+        "name": "acme-optical-mouse",
+        "defaultSpeed": 0.00000,
+        "scrollFactor": -1.00
+    }
+],
+"keyboards": [
+    {
+        "address": "0x5600b0000100",
+        "name": "acme-keyboard",
+        "rules": "evdev",
+        "model": "",
+        "layout": "us,pl",
+        "variant": "",
+        "options": "grp:alt_shift_toggle",
+        "active_layout_index": 0,
+        "active_keymap": "English (US)",
+        "capsLock": false,
+        "numLock": true,
+        "main": true
+    },
+    {
+        "address": "0x5600b0000200",
+        "name": "virtual-keyboard",
+        "rules": "",
+        "model": "",
+        "layout": "",
+        "variant": "",
+        "options": "",
+        "active_layout_index": none,
+        "active_keymap": "error",
+        "capsLock": false,
+        "numLock": false,
+        "main": false
+    }
+],
+"tablets": [
+    {
+        "address": "0x5600b0000300",
+        "type": "tabletPad",
+        "belongsTo": {
+            "address": "0x5600b0000400",
+            "name": "acme-tablet"
+        }
+    },
+    {
+        "address": "0x5600b0000400",
+        "name": "acme-tablet"
+    },
+    {
+        "address": "0x5600b0000500",
+        "type": "tabletTool"
+    }
+],
+"touch": [
+
+],
+"switches": [
+    {
+        "address": "0x5600b0000600",
+        "name": "Lid Switch"
+    }
+]
+}

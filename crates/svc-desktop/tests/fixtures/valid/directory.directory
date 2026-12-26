@@ -1,0 +1,5 @@
+# HyperTK, no upstream counterpart: a fixture written from the Desktop Entry Specification 1.5.
+[Desktop Entry]
+Type=Directory
+Name=A Directory
+Icon=folder

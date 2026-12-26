@@ -1,0 +1,50 @@
+#version 450
+// HyperTK, no upstream counterpart: the second half of the peak detector's
+// reduction and its smoothing (src/player/peak.rs), one invocation: the
+// partial results give the frame's peak (the largest block mean) and
+// average, then the state is updated.
+
+layout(local_size_x = 1, local_size_y = 1, local_size_z = 1) in;
+
+layout(set = 1, binding = 0, std430) buffer PeakState {
+    float frame_peak;
+    float frame_average;
+    float peak;
+    float average;
+    uint frames;
+    uint reserved0;
+    uint reserved1;
+    uint reserved2;
+    vec2 partials[256];
+} state;
+
+void main() {
+    float largest = 0.0;
+    float total = 0.0;
+    for (uint i = 0u; i < 256u; i++) {
+        vec2 partial = state.partials[i];
+        largest = max(largest, partial.x);
+        total = total + partial.y;
+    }
+    float pixels = max(p.dst_rect.z * p.dst_rect.w, 1.0);
+    float frame_peak = largest;
+    float frame_average = total / pixels;
+    if ((p.mode.w & FLAG_RESET) != 0) {
+        state.frames = 0u;
+    }
+    bool take = state.frames == 0u;
+    if (!take) {
+        float ratio = max(frame_average, 1.0) / max(state.average, 1.0);
+        take = abs(log2(ratio)) > 1.0;
+    }
+    if (take) {
+        state.peak = frame_peak;
+        state.average = frame_average;
+    } else {
+        state.peak = state.peak + (frame_peak - state.peak) / 20.0;
+        state.average = state.average + (frame_average - state.average) / 20.0;
+    }
+    state.frame_peak = frame_peak;
+    state.frame_average = frame_average;
+    state.frames = state.frames + 1u;
+}

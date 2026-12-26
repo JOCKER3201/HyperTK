@@ -1,0 +1,17 @@
+[package]
+name = "hypertk-pipewire"
+description = "HyperTK's PipeWire client in Rust: the native protocol, SPA PODs, the registry and proxies, and the audio model of a desktop shell"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+hypertk-core.workspace = true
+log.workspace = true
+rustix.workspace = true
+# The JSON values of the "default" metadata ({"name": "..."}).
+serde_json.workspace = true
+
+[dev-dependencies]
+futures-lite.workspace = true

@@ -1,0 +1,4 @@
+# A hold that turns into pointer motion: libinput ends it cancelled
+# (doc/user/gestures.rst, "Finger 1 motion: hold cancel, pointer motion").
+0 hold-begin 1
+20 hold-end 1 1

@@ -1,0 +1,19 @@
+[{
+    "workspaceString": "1",
+    "enabled": true,
+    "monitor": "DP-1",
+    "default": true,
+    "persistent": true,
+    "gapsIn": [5, 5, 5, 5],
+    "gapsOut": [10, 20, 10, 20],
+    "borderSize": 2,
+    "border": true,
+    "rounding": false,
+    "decorate": true,
+    "shadow": false,
+    "defaultName": "main",
+    "onCreatedEmpty": "kitty"
+},{
+    "workspaceString": "name:work",
+    "enabled": true
+}]

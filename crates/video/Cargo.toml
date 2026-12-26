@@ -1,0 +1,69 @@
+[package]
+name = "hypertk-video"
+description = "HyperTK's video player on Vulkan Video: MP4 and Matroska, H.264, H.265 and AV1 decoding, HDR"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+# Final for batch 7: five agents share the crate, so this manifest stays the
+# architect's (docs/api/hypertk-video.md, section 3). A change is a contract
+# issue.
+
+[dependencies]
+# The loop (channels from the decoding thread, timers for pacing), `Subscription`, geometry.
+hypertk-core.workspace = true
+# Frames shown in the scene: `LiveTexture` / `LiveFrame`.
+hypertk-scene.workspace = true
+# External textures (`Renderer::import_external_texture`) for the scene output.
+hypertk-render.workspace = true
+# Subsurface output: `PresentSurface`, image descriptions.
+hypertk-present.workspace = true
+# `wl_subcompositor`, `wp_color_manager_v1` (supported features).
+hypertk-protocols.workspace = true
+hypertk-wayland-client.workspace = true
+hyperwm-utils.workspace = true
+# The runtime tables of the player's shaders (build.rs generates them).
+hypertk-shaders.workspace = true
+# The Vulkan context (`ash`, dmabuf images, sync files); the video device is a
+# second logical device on the context's physical device.
+hypertk-vk.workspace = true
+log.workspace = true
+rustix.workspace = true
+
+[build-dependencies]
+# The player's conversion, tone mapping and peak detection shaders.
+hypertk-shaders = { workspace = true, features = ["compiler"] }
+
+[dev-dependencies]
+# Rig tests of the subsurface output: an App with a window to put it under.
+hypertk = { workspace = true, features = ["testing"] }
+# The in-process test compositor (HyperWM's server core) for surface tests on
+# the real GPU, as hypertk-present's tests/dmabuf.rs runs it.
+hyperwm-wayland-server.workspace = true
+
+# Vulkan tests run their cases one after another in `main` (lavapipe is
+# selected, or the real GPU checked, before any thread starts).
+[[test]]
+name = "decode_device"
+harness = false
+
+[[test]]
+name = "decode_h264"
+harness = false
+
+[[test]]
+name = "decode_h265"
+harness = false
+
+[[test]]
+name = "decode_av1"
+harness = false
+
+[[test]]
+name = "player_convert"
+harness = false
+
+[[test]]
+name = "player_playback"
+harness = false

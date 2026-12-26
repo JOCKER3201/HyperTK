@@ -1,0 +1,4 @@
+# A two-finger hold (doc/user/gestures.rst: fingers placed without moving,
+# then lifted: begin, end).
+0 hold-begin 2
+300 hold-end 2 0

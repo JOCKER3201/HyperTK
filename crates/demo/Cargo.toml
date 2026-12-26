@@ -1,0 +1,43 @@
+[package]
+name = "hypertk-demo"
+description = "HyperTK's demo programs: a layer surface drawn with Vulkan, the toolkit gallery and the rig's helper programs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+default-run = "hypertk-demo"
+
+[dependencies]
+hypertk.workspace = true
+# The gallery's colour scheme from its seed image.
+hypertk-color.workspace = true
+# The generated shader tables name `::hypertk_shaders`.
+hypertk-shaders.workspace = true
+# The gallery's application list.
+hypertk-svc-desktop.workspace = true
+# The services window's backlights (read only).
+hypertk-svc-hardware.workspace = true
+# The gallery's workspace indicator.
+hypertk-svc-hyprland.workspace = true
+# The services window: notifications, tray, media player, battery.
+hypertk-svc-system.workspace = true
+# The services window: toplevels, live thumbnails, idle, clipboard.
+hypertk-svc-wayland.workspace = true
+log.workspace = true
+
+[build-dependencies]
+# The demo's shader node (hyper-shell's wallpaper.frag, from hypertk-shaders'
+# fixtures) compiles at build time.
+hypertk-shaders = { workspace = true, features = ["compiler"] }
+
+[dev-dependencies]
+# The end-to-end tests start the nested compositor and read screenshots.
+hypertk-xtask = { path = "../../xtask" }
+png.workspace = true
+# The gallery's test reads `hyprctl -j` output.
+serde_json.workspace = true
+# The gallery's accessibility test acts as an assistive technology on the
+# AT-SPI bus; the services test serves fake D-Bus services (a tray item, a
+# media player, UPower).
+zbus.workspace = true

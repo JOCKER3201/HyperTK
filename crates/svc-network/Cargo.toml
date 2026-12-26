@@ -1,0 +1,18 @@
+[package]
+name = "hypertk-svc-network"
+description = "HyperTK's NetworkManager client: devices, Wi-Fi, connection profiles, the hotspot, VPN and the secret agent"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+hypertk-core.workspace = true
+hypertk-dbus.workspace = true
+log.workspace = true
+serde.workspace = true
+zbus.workspace = true
+
+[dev-dependencies]
+futures-lite.workspace = true
+hypertk-dbus = { workspace = true, features = ["testing"] }

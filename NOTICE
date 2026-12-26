@@ -1,0 +1,199 @@
+HyperTK
+Version 0.0.1. Licensed under the Apache License, Version 2.0 (LICENSE).
+
+HyperTK contains code ported from, derived from or generated from the
+following works. Their license texts are in LICENSES/; ported files name their
+origin in their first lines (docs/ARCHITECTURE.md, section 17).
+
+libwayland 1.26.0 (MIT) - LICENSES/MIT-wayland.txt
+  Copyright © 2008-2012 Kristian Høgsberg, © 2010-2012 Intel Corporation,
+  © 2011 Benjamin Franzke, © 2012 Collabora, Ltd., and others.
+  hypertk-wayland-client follows src/wayland-client.c, src/connection.c,
+  src/wayland-util.c and src/wayland-os.c;
+  crates/protocols/protocols/wayland.xml is vendored from it.
+
+wayland-protocols 1.47 (MIT; pointer-gestures-unstable-v1.xml and
+text-input-unstable-v3.xml HPND-sell-variant) -
+LICENSES/MIT-wayland-protocols.txt, LICENSES/HPND-sell-variant.txt
+  The XML files in crates/protocols/protocols/ other than wayland.xml,
+  virtual-keyboard-unstable-v1.xml, the wlr-*.xml files and the
+  hyprland-*.xml files, each with its copyright block, and the bindings
+  generated from them.
+
+wlr-protocols, as vendored by Hyprland 0.57.2 (HPND-sell-variant) -
+LICENSES/HPND-sell-variant.txt
+  wlr-layer-shell-unstable-v1.xml, Copyright © 2017 Drew DeVault;
+  wlr-foreign-toplevel-management-unstable-v1.xml, Copyright © 2018 Ilia
+  Bozhinov; wlr-gamma-control-unstable-v1.xml, Copyright © 2015 Giulio
+  camuffo, © 2018 Simon Ser; wlr-data-control-unstable-v1.xml, Copyright ©
+  2018 Simon Ser, © 2019 Ivan Molodetskikh; and the bindings generated from
+  them.
+
+wlr-protocols, as vendored by Hyprland 0.57.2 (MIT) -
+LICENSES/MIT-wlr-virtual-pointer.txt
+  wlr-virtual-pointer-unstable-v1.xml, Copyright © 2019 Josef Gajdusek, and
+  the bindings generated from it (the test rig's pointer helper uses them).
+
+wlr-protocols, as vendored by Hyprland 0.57.2 (MIT) -
+LICENSES/MIT-wlr-screencopy.txt
+  wlr-screencopy-unstable-v1.xml, Copyright © 2018 Simon Ser, © 2019 Andri
+  Yngvason, and the bindings generated from it.
+
+hyprland-protocols (BSD-3-Clause) - LICENSES/BSD-3-Clause-hyprland-protocols.txt
+  Copyright (c) 2022, Hypr Development; hyprland-toplevel-export-v1.xml
+  (Copyright © 2022 Vaxry) and hyprland-ctm-control-v1.xml (Copyright ©
+  2024 Vaxry), and the bindings generated from them.
+
+virtual-keyboard-unstable-v1.xml, as vendored by Hyprland 0.57.2 (MIT) -
+LICENSES/MIT-virtual-keyboard.txt
+  Copyright © 2008-2011 Kristian Høgsberg, © 2010-2013 Intel Corporation,
+  © 2012-2013 Collabora, Ltd., © 2018 Purism SPC; the XML file and the
+  bindings generated from it (the test rig's keyboard helper uses them).
+
+input-method-unstable-v2.xml, as vendored by Hyprland 0.57.2 (MIT) -
+LICENSES/MIT-input-method.txt
+  Copyright © 2008-2011 Kristian Høgsberg, © 2010-2011 Intel Corporation,
+  © 2012-2013 Collabora, Ltd., © 2012, 2013 Intel Corporation, © 2015, 2016
+  Jan Arne Petersen, © 2017, 2018 Red Hat, Inc., © 2018 Purism SPC; the XML
+  file and the bindings generated from it (hypertk-svc-wayland's input
+  method).
+
+Linux-PAM (BSD-3-Clause option of its dual license) -
+LICENSES/BSD-3-Clause-Linux-PAM.txt
+  Copyright © 1996 Andrew G. Morgan, Theodore Ts'o and the Linux-PAM
+  authors. hypertk-svc-pam restates the application ABI of Linux-PAM's
+  public headers security/_pam_types.h and security/pam_appl.h (the
+  return codes, flags, item types, message styles, limits and the layouts
+  of struct pam_message, struct pam_response and struct pam_conv) from
+  Linux-PAM's documentation, and opens libpam at run time; no Linux-PAM
+  code is copied or linked at build time.
+
+HyperWM 0.0.1 (BSD-3-Clause) - LICENSES/BSD-3-Clause-HyperWM.txt
+  hypertk-wayland-client started from HyperWM's minimal client runtime
+  (crates/protocols/tests/support/client_runtime.rs); HyperTK builds on
+  HyperWM's hyperwm-utils, hyperwm-wayland-server (wire types) and
+  hyperwm-scanner as path dependencies. The input stack, crates/evdev,
+  crates/libinput and crates/uevent (hypertk-evdev, hypertk-libinput and
+  hypertk-uevent), moved here from HyperWM on 2026-12-26 and keeps
+  HyperWM's license.
+
+Mesa 3D (MIT) - LICENSES/MIT-mesa.txt
+  hypertk-present ports src/vulkan/wsi/wsi_common_wayland.c and
+  src/vulkan/wsi/wsi_common_drm.c, Copyright © 2015, 2017 Intel Corporation.
+  hypertk-video follows src/vulkan/runtime/vk_video.c (Copyright © 2021 Red
+  Hat), src/amd/vulkan/radv_video.c (Copyright 2017 Advanced Micro Devices,
+  Inc., 2021 Red Hat Inc.), src/intel/vulkan/anv_video.c and
+  genX_cmd_video.c (Copyright © 2021 Red Hat).
+
+Linux kernel DRM uapi headers (MIT) - LICENSES/MIT-linux-drm-uapi.txt
+  hypertk-vk restates structure layouts, ioctl numbers and constants of
+  include/uapi/drm/drm.h and drm_fourcc.h. The dma-buf and sync_file ioctl
+  numbers it uses are constants of the kernel's user-space interface.
+
+Linux kernel input uapi headers (Linux 7.3.4)
+  hypertk-evdev's event code and name tables (crates/evdev/src/
+  event_codes.rs, generated by crates/evdev/examples/
+  generate_event_codes.rs) restate the constants and names of
+  include/uapi/linux/input-event-codes.h and input.h, used as any
+  user-space program uses these headers.
+
+The Android Open Source Project, android17-qpr2-release (Apache-2.0)
+  Android Code
+  Copyright 2005-2008 The Android Open Source Project
+  This product includes software developed as part of
+  The Android Open Source Project (http://source.android.com).
+  hypertk-input translates touch dispatch from frameworks/base
+  (core/java/android/view/ViewGroup.java, MotionEvent.java).
+  hypertk-gestures (moved there from hypertk-input, which re-exports them)
+  translates ViewConfiguration, GestureDetector and ScaleGestureDetector of
+  frameworks/base (core/java/android/view/) and implements the velocity
+  tracker's strategies from the documentation of VelocityTracker.java; its
+  touchscreen recogniser takes the side and top edge zones from
+  frameworks/base (config_backGestureInset of the gestural navigation
+  overlay, status_bar_height_default). Its navigation gesture keeps the
+  thresholds and pause detection of packages/apps/Launcher3 (quickstep
+  OtherActivityInputConsumer, MotionPauseDetector, AbsSwipeUpHandler,
+  NavBarToHomeTouchController, res/values/dimens.xml) as hyper-shell's
+  gesture.js restates them.
+  hypertk-color restates calculateOptimalSize of frameworks/base
+  core/java/android/app/WallpaperColors.java (the wallpaper colour
+  extraction area). hypertk-anim
+  translates the interpolators of frameworks/base
+  (core/java/android/view/animation/), the Interpolators of
+  frameworks/libs/systemui (animationlib) and, from packages/apps/Launcher3,
+  util/FlingAnimation.java and the resistance curves of
+  quickstep/src/com/android/quickstep/util/AnimatorControllerWithResistance.java
+  and TaskViewDismissTouchController.kt. hypertk-svc-hardware translates the
+  accelerometer angle of frameworks/base
+  core/java/android/view/OrientationEventListener.java.
+
+hyper-shell 0.0.1 (Apache-2.0)
+  The shader fixtures of hypertk-shaders' tests (frame.frag, wallpaper.frag,
+  silhouette.frag) are copied unchanged from hyper-shell's Shaders/ and
+  Modules/Notifications/. hypertk-anim's spring step follows
+  Modules/Recents/motion.js. hypertk-gestures ports
+  Modules/Navigation/gesture.js (the navigation gesture, its constants and
+  outcomes) and, as its tests, tests/qml/tst_navigation_gesture.qml.
+
+DankMaterialShell (MIT) - LICENSES/MIT-DankMaterialShell.txt
+  Copyright (c) 2025 Avenge Media LLC. hyper-shell's frame.frag (a test
+  fixture here) derives from its Shaders/frag/connected_arc.frag.
+  hypertk-svc-wayland ports the colour temperature white point and gamma
+  ramps of core/internal/server/wayland/gamma.go.
+
+Material Color Utilities (Apache-2.0) - LICENSE
+  Copyright 2021-2026 Google LLC.
+  hypertk-color ports the TypeScript implementation (typescript/, package
+  version 0.4.0) and its unit tests: utils, hct, blend, contrast, dislike,
+  palettes, quantize, score, temperature, dynamiccolor and the schemes.
+  Some of its tests are ported from the repository's C++ (cpp/) and Dart
+  (dart/) unit tests, and tests/quantize_equivalence.rs ports
+  reference_quantizers.ts as test-only code.
+
+Hyprland 0.57.2 (BSD-3-Clause) - LICENSES/BSD-3-Clause-Hyprland.txt
+  Copyright (c) 2022-2026, vaxerski.
+  hypertk-svc-hyprland implements Hyprland's IPC protocol (request and
+  event sockets) as src/ipc/ and its event calls define it; its tests
+  transcribe the reply and event formats of src/ipc/s1/Commands.cpp.
+  hypertk-gestures follows, for behaviour, its trackpad gestures
+  (src/managers/input/trackpad/TrackpadGestures.cpp and GestureTypes.hpp:
+  the swipe and pinch thresholds, matching in insertion order and the
+  refusal of shadowed bindings) and HyperDE's touch patches of it
+  (patches/hyprland/0001, 0003 and 0004: the long press, its slop and
+  cancels, and the swipe from the bottom edge); no code is copied.
+
+libinput 1.31.3 (MIT) - LICENSES/MIT-libinput.txt
+  Copyright © 2006-2009 Simon Thum, © 2008-2012 Kristian Høgsberg,
+  © 2010-2012 Intel Corporation, © 2010-2011 Benjamin Franzke,
+  © 2011-2012 Collabora, Ltd., © 2013-2014 Jonas Ådahl, © 2013-2015 Red
+  Hat, Inc. hypertk-libinput ports libinput's src/ and its test suite
+  under test/, and crates/libinput/quirks/ vendors its quirks data files
+  unchanged; hypertk-uevent ports the helpers of its udev/ directory.
+  hypertk-gestures' touchpad and touchscreen recognisers follow the
+  gesture behaviour of doc/user/gestures.rst (the gesture lifetime,
+  swipes, pinches and holds, a finger count change ending a gesture
+  cancelled); no code is copied.
+
+libevdev 1.13.7 (MIT) - LICENSES/MIT-libevdev.txt
+  Copyright © 2013 Red Hat, Inc., © 2013 David Herrmann, © 2014 Red Hat,
+  Inc., © 2019 Red Hat, Inc. hypertk-evdev ports libevdev/libevdev.c,
+  libevdev-int.h, libevdev-util.h, libevdev-names.c, libevdev-uinput.c,
+  make-event-names.py and the test suite under test/.
+
+mpvbackground 0.0.1 (MIT) - LICENSES/MIT-mpvbackground.txt
+  hypertk-svc-hardware ports the gamepad activity detection of
+  crates/daemon/src/gamepad.rs. hypertk-video ports the notices of
+  crates/daemon/src/notice.rs and follows the HDR output rules of
+  DESIGN.md (passthrough description, luminances, tone-mapping settings).
+
+PipeWire 1.6.12 (MIT) - LICENSES/MIT-pipewire.txt
+  Copyright © 2018-2019 Wim Taymans and the PipeWire contributors.
+  hypertk-pipewire ports the client side of the native protocol: the
+  framing, socket lookup and footers of
+  src/modules/module-protocol-native/connection.c, local-socket.c and
+  protocol-footer.c, the marshalling of protocol-native.c and of
+  src/modules/module-metadata/protocol-native.c, the POD builder and
+  parser of spa/include/spa/pod/, and the interface definitions and
+  constants of src/pipewire/ (core.h, node.h, device.h, port.h, link.h,
+  client.h, extensions/metadata.h) and spa/include/spa/ (utils/type.h,
+  param/).

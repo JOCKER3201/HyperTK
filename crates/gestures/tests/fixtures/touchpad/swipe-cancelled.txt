@@ -1,0 +1,5 @@
+# A swipe libinput ends cancelled (the gesture turned into something else).
+0 swipe-begin 3
+10 swipe-update 3 0 4
+20 swipe-update 3 0 4
+30 swipe-end 3 1

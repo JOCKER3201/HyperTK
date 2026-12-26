@@ -1,0 +1,16 @@
+[package]
+name = "hypertk-image"
+description = "Image decoding (PNG, JPEG, WebP, SVG through resvg), freedesktop icon themes and an asynchronous loader for HyperTK"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+hypertk-core.workspace = true
+image-webp.workspace = true
+log.workspace = true
+png.workspace = true
+resvg.workspace = true
+rustix.workspace = true
+zune-jpeg.workspace = true

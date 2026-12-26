@@ -1,0 +1,28 @@
+[package]
+name = "hypertk-input"
+description = "Wayland seat, device classes, Android-style dispatch and gesture detectors for HyperTK"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+hypertk-core.workspace = true
+# The velocity tracker, the detectors, `ViewConfiguration` and the motion
+# types live there and are re-exported (fleet 3).
+hypertk-gestures = { workspace = true, features = ["toolkit"] }
+hypertk-protocols.workspace = true
+hypertk-wayland-client.workspace = true
+hyperwm-utils.workspace = true
+hyperwm-xkb.workspace = true
+log.workspace = true
+rustix.workspace = true
+
+[dev-dependencies]
+hyperwm-wayland-server.workspace = true
+
+# Sets XCOMPOSEFILE, HOME and XDG_CONFIG_HOME in main before any thread
+# starts (docs/API.md section 10.2).
+[[test]]
+name = "keyboard_text"
+harness = false

@@ -1,0 +1,13 @@
+[package]
+name = "hypertk-uevent"
+description = "Device discovery and hotplug without libudev: kernel uevents, sysfs and the optional udev database"
+version.workspace = true
+edition.workspace = true
+# Moved from HyperWM on 2026-12-26 with its license (LICENSES/BSD-3-Clause-HyperWM.txt); a clean-room libudev
+# replacement, with the port of libinput's udev helpers (MIT, LICENSES/MIT-libinput.txt).
+license = "BSD-3-Clause"
+rust-version.workspace = true
+
+[dependencies]
+hypertk-evdev = { workspace = true }
+rustix = { version = "1.1", default-features = false, features = ["std", "fs", "net"] }

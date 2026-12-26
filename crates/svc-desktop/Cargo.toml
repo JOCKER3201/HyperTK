@@ -1,0 +1,12 @@
+[package]
+name = "hypertk-svc-desktop"
+description = "Applications (desktop entries, mimeapps, launching), processes and files for HyperTK"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+hypertk-core.workspace = true
+log.workspace = true
+rustix.workspace = true

@@ -1,0 +1,6 @@
+# libinput's angle delta is relative to the previous update (degrees,
+# clockwise positive): deltas 5 and 5 add up to 10.
+0 pinch-begin 3
+10 pinch-update 3 0 0 1.0 5
+20 pinch-update 3 0 0 1.15 5
+30 pinch-end 3 0

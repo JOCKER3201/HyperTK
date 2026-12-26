@@ -1,0 +1,32 @@
+[package]
+name = "hypertk-present"
+description = "Presentation of Vulkan images on Wayland surfaces: dmabuf with explicit sync, wl_shm fallback"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+hypertk-core.workspace = true
+hypertk-protocols.workspace = true
+hypertk-vk.workspace = true
+hypertk-wayland-client.workspace = true
+hyperwm-utils.workspace = true
+libc.workspace = true
+log.workspace = true
+rustix.workspace = true
+
+[dev-dependencies]
+# The test compositor runs HyperWM's server core in a thread (tests/common).
+hyperwm-wayland-server.workspace = true
+
+# Vulkan tests run their cases in `main` (docs/API.md section 2).
+[[test]]
+name = "shm"
+harness = false
+
+# The dmabuf and explicit-sync flow on the real GPU: only with
+# HYPERTK_TEST_REAL_GPU=1.
+[[test]]
+name = "dmabuf"
+harness = false

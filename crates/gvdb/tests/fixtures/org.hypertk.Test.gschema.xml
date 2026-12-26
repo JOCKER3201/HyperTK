@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- HyperTK, no upstream counterpart: a schema for the GVDB tests. -->
+<schemalist>
+  <enum id="org.hypertk.Test.Mode">
+    <value nick="one" value="1"/>
+    <value nick="two" value="2"/>
+  </enum>
+  <schema id="org.hypertk.Test" path="/org/hypertk/test/">
+    <key name="flag" type="b">
+      <default>true</default>
+      <summary>A boolean</summary>
+    </key>
+    <key name="scale" type="d">
+      <default>0.1</default>
+    </key>
+    <key name="count" type="u">
+      <default>7</default>
+      <range min="1" max="10"/>
+    </key>
+    <key name="name" type="s">
+      <default>"it's"</default>
+    </key>
+    <key name="list" type="as">
+      <default>['a', 'b']</default>
+    </key>
+    <key name="mode" enum="org.hypertk.Test.Mode">
+      <default>'two'</default>
+    </key>
+    <key name="dict" type="a{sv}">
+      <default>{'k': &lt;int64 3&gt;}</default>
+    </key>
+    <key name="optional" type="mi">
+      <default>nothing</default>
+    </key>
+    <child name="sub" schema="org.hypertk.Test.Sub"/>
+  </schema>
+  <schema id="org.hypertk.Test.Sub">
+    <key name="level" type="y">
+      <default>17</default>
+    </key>
+  </schema>
+</schemalist>

@@ -1,0 +1,25 @@
+[package]
+name = "hypertk-libinput"
+description = "Port of libinput 1.31.3 to Rust: evdev dispatch, touchpads, tablets, pointer acceleration and seats"
+version.workspace = true
+edition.workspace = true
+# Moved from HyperWM on 2026-12-26 with its license (LICENSES/BSD-3-Clause-HyperWM.txt); a port of libinput
+# (MIT, LICENSES/MIT-libinput.txt).
+license = "BSD-3-Clause"
+rust-version.workspace = true
+
+[lib]
+# The crate has no doctests, and rustdoc does not see the `cargo:rustc-env` values of build.rs that builddir.rs reads
+# with `env!`, so `cargo test` would fail to compile the crate for the doctest run.
+doctest = false
+
+[dependencies]
+hyperwm-utils = { workspace = true }
+hypertk-uevent = { workspace = true }
+hypertk-evdev = { workspace = true }
+rustix = { version = "1.1", default-features = false, features = ["std", "fs", "event", "time", "process"] }
+
+[features]
+# upstream's `-Dinternal-event-debugging=true`: print every queued event and every frame the plugins see to the log. It
+# prints key values and must never be enabled in a release build.
+internal-event-debugging = []

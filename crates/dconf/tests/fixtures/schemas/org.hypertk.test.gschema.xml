@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist gettext-domain="hypertk-test">
+  <enum id="org.hypertk.test.Position">
+    <value nick="top" value="0"/>
+    <value nick="bottom" value="1"/>
+    <value nick="left" value="2"/>
+    <value nick="right" value="7"/>
+  </enum>
+  <flags id="org.hypertk.test.Features">
+    <value nick="blur" value="1"/>
+    <value nick="shadow" value="2"/>
+    <value nick="rounded" value="4"/>
+  </flags>
+  <schema id="org.hypertk.test" path="/org/hypertk/test/">
+    <key name="enabled" type="b">
+      <default>true</default>
+      <summary>Enabled</summary>
+      <description>Whether the thing is enabled.</description>
+    </key>
+    <key name="height" type="i">
+      <range min="16" max="128"/>
+      <default>48</default>
+    </key>
+    <key name="opacity" type="d">
+      <range min="0.0" max="1.0"/>
+      <default>0.75</default>
+    </key>
+    <key name="count" type="u">
+      <default>3</default>
+    </key>
+    <key name="name" type="s">
+      <default l10n="messages">'hello'</default>
+    </key>
+    <key name="mode" type="s">
+      <choices>
+        <choice value="auto"/>
+        <choice value="light"/>
+        <choice value="dark"/>
+      </choices>
+      <aliases>
+        <alias value="default" target="auto"/>
+      </aliases>
+      <default>'auto'</default>
+    </key>
+    <key name="tiles" type="as">
+      <default>['wifi', 'bluetooth']</default>
+    </key>
+    <key name="position" enum="org.hypertk.test.Position">
+      <aliases>
+        <alias value="up" target="top"/>
+      </aliases>
+      <default>'bottom'</default>
+    </key>
+    <key name="features" flags="org.hypertk.test.Features">
+      <default>['blur', 'rounded']</default>
+    </key>
+    <key name="big" type="x">
+      <default>-5</default>
+    </key>
+    <key name="pairs" type="a{si}">
+      <default>{'a': 1}</default>
+    </key>
+    <child name="panel" schema="org.hypertk.test.panel"/>
+  </schema>
+  <schema id="org.hypertk.test.panel" path="/org/hypertk/test/panel/">
+    <key name="size" type="i">
+      <default>32</default>
+    </key>
+  </schema>
+  <schema id="org.hypertk.test.item">
+    <key name="label" type="s">
+      <default>''</default>
+    </key>
+  </schema>
+  <schema id="org.hypertk.test.extended" path="/org/hypertk/test/extended/" extends="org.hypertk.test.item">
+    <override name="label">'extended'</override>
+    <key name="extra" type="b">
+      <default>false</default>
+    </key>
+  </schema>
+  <schema id="org.hypertk.test.items" path="/org/hypertk/test/items:/" list-of="org.hypertk.test.item">
+  </schema>
+</schemalist>

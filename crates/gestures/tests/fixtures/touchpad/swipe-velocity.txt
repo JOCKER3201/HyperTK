@@ -1,0 +1,13 @@
+# Updates of (10, 0) every 10 ms: a steady 1000 units per second.
+0 swipe-begin 3
+10 swipe-update 3 10 0
+20 swipe-update 3 10 0
+30 swipe-update 3 10 0
+40 swipe-update 3 10 0
+50 swipe-update 3 10 0
+60 swipe-update 3 10 0
+70 swipe-update 3 10 0
+80 swipe-update 3 10 0
+90 swipe-update 3 10 0
+100 swipe-update 3 10 0
+100 swipe-end 3 0

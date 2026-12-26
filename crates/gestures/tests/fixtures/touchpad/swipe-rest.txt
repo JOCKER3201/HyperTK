@@ -1,0 +1,14 @@
+# The same swipe, but the fingers rest 50 ms before they lift: more than
+# Android's ASSUME_POINTER_STOPPED_TIME (40 ms), so no velocity at the end.
+0 swipe-begin 3
+10 swipe-update 3 10 0
+20 swipe-update 3 10 0
+30 swipe-update 3 10 0
+40 swipe-update 3 10 0
+50 swipe-update 3 10 0
+60 swipe-update 3 10 0
+70 swipe-update 3 10 0
+80 swipe-update 3 10 0
+90 swipe-update 3 10 0
+100 swipe-update 3 10 0
+150 swipe-end 3 0

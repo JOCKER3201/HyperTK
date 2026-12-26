@@ -1,0 +1,20 @@
+[package]
+name = "hypertk-svc-pam"
+description = "HyperTK's PAM conversations for the lock screen: libpam opened at run time, conversations on a worker thread"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+hypertk-core.workspace = true
+# `hypertk_dbus::Secret`: answers to prompts, wiped on drop.
+hypertk-dbus.workspace = true
+# dlopen/dlsym/dlerror for libpam, malloc/free for the conversation's replies.
+libc.workspace = true
+log.workspace = true
+
+# The fake libpam (`tests/fake_libpam/lib.rs`, no dependencies) is not a
+# cargo target: the integration tests compile it with the toolchain's rustc
+# (found next to `$CARGO`) into `CARGO_TARGET_TMPDIR` and load it by path
+# (`docs/api/hypertk-svc-pam.md`, section 5).

@@ -1,0 +1,15 @@
+[package]
+name = "hypertk-gvdb"
+description = "GVDB reader and writer: dconf databases and compiled GSettings schemas"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+# mmap of database files
+rustix.workspace = true
+
+[dev-dependencies]
+# Decodes values in the compatibility tests.
+hypertk-gvariant.workspace = true

@@ -1,0 +1,7 @@
+# HyperTK, no upstream counterpart: a fixture written from the Desktop Entry Specification 1.5: an application entry without Exec that only gives windows of its class an icon and a name (hidden from menus).
+[Desktop Entry]
+Type=Application
+Name=Icon Only
+Icon=org.example.IconOnly
+NoDisplay=true
+StartupWMClass=icon-only-window

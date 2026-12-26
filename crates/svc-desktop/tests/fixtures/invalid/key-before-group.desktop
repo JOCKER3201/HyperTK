@@ -1,0 +1,6 @@
+# HyperTK, no upstream counterpart: a fixture written from the Desktop Entry Specification 1.5.
+Name=Early
+[Desktop Entry]
+Type=Application
+Name=Late
+Exec=true
