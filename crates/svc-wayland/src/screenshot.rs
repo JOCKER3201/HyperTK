@@ -22,7 +22,7 @@
 //! the output, not the capture.
 //!
 //! The replacement of the QML shell's `dms screenshot` and `dms color pick`
-//! (hyper-shell-rust's PORT-MAP, section 3).
+//! (hyper-shell's PORT-MAP, section 3).
 
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;

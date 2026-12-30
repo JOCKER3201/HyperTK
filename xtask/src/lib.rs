@@ -1,7 +1,7 @@
 //! HyperTK, no upstream counterpart: workspace tasks (license gate, glibc
 //! check, mlua feature check, test rig).
 //!
-//! The public interface is fixed in docs/API.md, section 16. hyper-shell-rust's xtask depends on this library
+//! The public interface is fixed in docs/API.md, section 16. hyper-shell's xtask depends on this library
 //! by path and calls [`cli::run`] with its own workspace root, so both
 //! workspaces share one implementation.
 

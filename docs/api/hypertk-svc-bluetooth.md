@@ -4,7 +4,7 @@ Version 0.0.1. Binding as `docs/API.md` section 2 says: implement exactly
 the public items of `crates/svc-bluetooth/src` (listed in section 4);
 their doc comments, each module's documentation included, are part of
 this contract. Where something cannot work as written, implement the
-closest working form, keep every dependant compiling (hyper-shell-rust
+closest working form, keep every dependant compiling (hyper-shell
 too), and report it under `contract_issues`.
 
 ## 1. What it is
@@ -415,4 +415,4 @@ Expectations (sources in brackets):
 
 **Done** (the `svc-bluetooth-polkit` agent, for this crate): builds, tests
 pass, clippy `-D warnings`, the glibc check, and `cargo check --offline
---workspace --all-targets` in HyperTK and hyper-shell-rust.
+--workspace --all-targets` in HyperTK and hyper-shell.

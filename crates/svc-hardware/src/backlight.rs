@@ -16,7 +16,7 @@
 //!   [`BrightnessWriter`]; the value is re-read afterwards (the hardware may
 //!   round).
 //! - The replacement of the QML shell's `brightnessctl` (the Osd's
-//!   `Backlight.qml`; hyper-shell-rust's PORT-MAP section 3).
+//!   `Backlight.qml`; hyper-shell's PORT-MAP section 3).
 
 use std::cell::Cell;
 use std::fmt;

@@ -5,7 +5,7 @@ the public items of `crates/svc-wayland/src` (and the additive pieces of
 section 4 in `hypertk-render`, `hypertk-scene` and `hypertk`); their doc
 comments are part of this contract. Where something cannot work as written,
 implement the closest working form, keep every dependant compiling (also
-hyper-shell-rust), and report it under `contract_issues`.
+hyper-shell), and report it under `contract_issues`.
 
 ## 1. What it is
 
@@ -351,7 +351,7 @@ version 2).
 - **Done** (each agent, for its files): the crate builds, its tests pass
   (rig tests in the rig too), clippy `-D warnings`, the glibc check, and
   `cargo check --offline --workspace --all-targets` passes in HyperTK and in
-  hyper-shell-rust.
+  hyper-shell.
 
 ## 7. Build-phase notes: `svc-wayland-control`
 

@@ -564,7 +564,7 @@ QML's model, written in Rust:
   ipc <target> <function> [args]`), the counterpart of Quickshell's
   `IpcHandler`.
 
-The translation table from QML to this API is in hyper-shell-rust's
+The translation table from QML to this API is in hyper-shell's
 `docs/PORT-MAP.md`.
 
 ## 12. Accessibility
@@ -774,7 +774,7 @@ tone-mapped frames (section 6, "Colour").
   `embedded_isolation.rs`) and the parity of the two backends, pixel for
   pixel, with the kiosk case and the image pool's memory
   (`tests/embedded_parity.rs`); the shell's embedded binary is started in
-  process on HyperWM's headless compositor (hyper-shell-rust's
+  process on HyperWM's headless compositor (hyper-shell's
   `crates/hyper-shell-embedded/tests`).
 - **glibc check**: `cargo xtask check-glibc` runs the rustup check of section
   1 for the whole workspace, all targets.

@@ -23,7 +23,7 @@ Contents:
 7. Interfaces between the groups
 8. The frame sequence and the input path
 9. Test harness and test rules
-10. Differences from hyper-shell-rust's PORT-MAP
+10. Differences from hyper-shell's PORT-MAP
 
 ## 1. Ownership
 
@@ -710,9 +710,9 @@ events).
   rules, protocol specifications, formulas), never from running the code
   under test.
 
-## 10. Differences from hyper-shell-rust's PORT-MAP
+## 10. Differences from hyper-shell's PORT-MAP
 
-hyper-shell-rust's `docs/PORT-MAP.md` (section 3) predates this contract;
+hyper-shell's `docs/PORT-MAP.md` (section 3) predates this contract;
 the port follows this document where they differ:
 
 | PORT-MAP says | HyperTK batch 2 |

@@ -6,7 +6,7 @@
 //! ratio, solved exactly for the time step (so the motion does not depend
 //! on the frame rate), with androidx's constants and thresholds. It
 //! matches hyper-shell's `Modules/Recents/motion.js` (Apache-2.0) and its
-//! Rust port in hyper-shell-rust (`hyper-shell-logic/src/recents/motion.rs`)
+//! Rust port in hyper-shell (`hyper-shell-logic/src/recents/motion.rs`)
 //! where they overlap: [`step`] and [`settled`] are those functions with
 //! the same arguments (time in milliseconds) and the same results;
 //! [`SpringForce::update_values`] is the same solution.

@@ -4,7 +4,7 @@ Version 0.0.1. Binding as `docs/API.md` section 2 says: implement exactly
 the public items of `crates/svc-system/src`; their doc comments are part of
 this contract (each module's documentation states its behaviour). Where
 something cannot work as written, implement the closest working form, keep
-every dependant compiling (also hyper-shell-rust), and report it under
+every dependant compiling (also hyper-shell), and report it under
 `contract_issues`.
 
 ## 1. What it is
@@ -231,7 +231,7 @@ QML shell's behaviour named in the module docs, never the code under test.
     "clicked", <int32 0>, 0)`; `icon-data` with a PNG fixture decodes.
 - **Done** (each agent, for its files): the crate builds, its tests pass,
   clippy `-D warnings`, the glibc check, and `cargo check --offline
-  --workspace --all-targets` passes in HyperTK and in hyper-shell-rust.
+  --workspace --all-targets` passes in HyperTK and in hyper-shell.
 
 ## 6. As built: svc-system-notify
 

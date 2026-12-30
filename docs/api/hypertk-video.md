@@ -4,7 +4,7 @@ Version 0.0.1. Binding as `docs/API.md` section 2 says: implement exactly
 the public items of `crates/video/src` (section 5 maps them); their doc
 comments, each module's documentation included, are part of this
 contract. Where something cannot work as written, implement the closest
-working form, keep every dependant compiling (hyper-shell-rust too), and
+working form, keep every dependant compiling (hyper-shell too), and
 report it under `contract_issues`.
 
 ## 1. What it is

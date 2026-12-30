@@ -4392,9 +4392,9 @@ The rig tests:
 ## 16. `hypertk-xtask`
 
 `cargo xtask <task>` (alias in `.cargo/config.toml`), and a library that
-hyper-shell-rust's xtask uses by path (`hypertk-xtask = { path =
+hyper-shell's xtask uses by path (`hypertk-xtask = { path =
 "../hypertk/xtask" }` in its workspace) with its own workspace root.
-hyper-shell-rust's xtask passes every task it does not know to
+hyper-shell's xtask passes every task it does not know to
 `cli::run` (so `cargo xtask rig ...` works there with that workspace's
 `target/rig/`) and adds `shell` and `compare` on the library's `Rig`
 (`Rig::start`, `command`, `hyperctl`, `screenshot`, `state_dir`,
@@ -4476,9 +4476,9 @@ hyper-shell-rust's xtask passes every task it does not know to
   (with `CARGO_HOME` and `RUSTUP_HOME` made explicit); never the caller's
   `WAYLAND_DISPLAY`, `DISPLAY` or `DBUS_SESSION_BUS_ADDRESS`. The crate
   links no libc (`forbid(unsafe_code)`, no new dependencies, so that
-  hyper-shell-rust's locked build keeps working): signals are sent with the
+  hyper-shell's locked build keeps working): signals are sent with the
   system's `kill` program. Nothing in the rig, its tests or the tools
-  around it (hyper-shell-rust's rig commands included) stops processes by
+  around it (hyper-shell's rig commands included) stops processes by
   command line (`pkill -f`, `killall`, `pgrep` patterns): a pattern also
   matches unrelated processes of the same program that the user runs, for
   example another copy of a shell started from a directory whose name

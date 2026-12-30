@@ -1,5 +1,5 @@
 //! HyperTK, no upstream counterpart: native replacements for command lines
-//! the QML shell ran in this crate's domain (hyper-shell-rust's
+//! the QML shell ran in this crate's domain (hyper-shell's
 //! `docs/PORT-MAP.md`, section 3). Each one returns what the ported parser
 //! of hyper-shell-logic expects, or the result that parser computed.
 //!

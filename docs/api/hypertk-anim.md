@@ -74,7 +74,7 @@ Semantics not spelled out in the stubs:
 - `Animator` (module documentation is the specification).
 - `SpringForce::update_values` and `step`: the closed forms of the module
   documentation, identical operation order to motion.js (so results equal
-  hyper-shell-rust's `motion::step` bit for bit for the same inputs);
+  hyper-shell's `motion::step` bit for bit for the same inputs);
   `step` takes milliseconds, `update_values` a `Duration`.
 - `OverScroller`: the published `SplineOverScroller` state machine:
   `fling` computes the spline duration and distance from the velocity;
@@ -126,7 +126,7 @@ spring), never from running the code under test.
   under-, critically and over-damped cases, and agrees with a 4th-order
   Runge–Kutta integration (1 µs steps) of `x'' = −k(x − x₁) − 2ζ√k x'`
   within 1e-6; frame-rate independence (one 64 ms step vs. 64 steps of
-  1 ms within 1e-9); hyper-shell-rust's motion tests' cases (underdamped
+  1 ms within 1e-9); hyper-shell's motion tests' cases (underdamped
   overshoots past 100, critical never above 100.0001, `settled`);
   `SpringAnimation`: no step on the first frame, thresholds from
   `set_min_visible_change` (0.75 and 46.875 for 1 px), clamping, end

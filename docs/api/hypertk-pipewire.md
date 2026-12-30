@@ -4,7 +4,7 @@ Version 0.0.1. Binding as `docs/API.md` section 2 says: implement exactly
 the public items of `crates/pipewire/src` (listed in section 5); their doc
 comments, each module's documentation included, are part of this
 contract. Where something cannot work as written, implement the closest
-working form, keep every dependant compiling (hyper-shell-rust too), and
+working form, keep every dependant compiling (hyper-shell too), and
 report it under `contract_issues`.
 
 (ARCHITECTURE.md section 3 calls this crate `hypertk-svc-pipewire`; it is
@@ -1196,4 +1196,4 @@ test-recorder:input_FL` makes a link.
 
 **Done** (each agent, for its files): the crate builds, its tests pass,
 clippy `-D warnings` and the glibc check pass, and `cargo check --offline
---workspace --all-targets` passes in HyperTK and in hyper-shell-rust.
+--workspace --all-targets` passes in HyperTK and in hyper-shell.

@@ -5,7 +5,7 @@ the public items of `crates/svc-pam/src`; their doc comments are part of
 this contract (the module docs of `conversation.rs` fix the order of the
 PAM calls, the conversation function, delivery and cancel). Where something
 cannot work as written, implement the closest working form, keep every
-dependant compiling (also hyper-shell-rust), and report it under
+dependant compiling (also hyper-shell), and report it under
 `contract_issues`.
 
 ## 1. What it is
@@ -41,7 +41,7 @@ fake libpam `tests/fake_libpam/lib.rs`, the test support
 `tests/support/mod.rs` and the tests `tests/*.rs`. Each stub starts with
 `#![allow(unused_variables, dead_code)]`; the owner removes it.
 
-## 3. The shell's use (P4, hyper-shell-rust)
+## 3. The shell's use (P4, hyper-shell)
 
 - `Library::open_system()` once; when it fails the lock screen still locks
   and reports the check as broken (QML: `start()` false → `BROKEN`).

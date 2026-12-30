@@ -1,7 +1,7 @@
 # HyperTK's embedded backend, its fake host and the Vulkan move (fleet 4)
 
 The contract of fleet 4 for the HyperTK repository. Units cite sections as `EMBEDDED §n.m`. The shell's side is
-hyper-shell-rust `docs/SHELL-P7.md` (`P7 §n`). Built against the live `hyperwm-embed` (HyperWM `crates/embed`, 1.5 at
+hyper-shell `docs/SHELL-P7.md` (`P7 §n`). Built against the live `hyperwm-embed` (HyperWM `crates/embed`, 1.5 at
 the time of writing, §2.1); HyperWM's
 `docs/ARCHITECTURE.md` §2–4, `docs/FOUNDATION.md` §4.8, `docs/OVERVIEW.md` §7, §8, §13.4 and `docs/HOME.md` describe
 the other side. Nothing in HyperWM's repository is edited by this fleet; what HyperTK needs there is a contract request
@@ -711,7 +711,7 @@ passed unchanged; a panic in it propagates to the host, which runs dispatchers a
 
 ### 7.1 Unwinding
 
-Panics unwind in every profile of both workspaces (`panic = "unwind"` stated in hyper-shell-rust's profiles; HyperTK
+Panics unwind in every profile of both workspaces (`panic = "unwind"` stated in hyper-shell's profiles; HyperTK
 builds no embedding binary). `restart_policy` stays `None`.
 
 ### 7.2 Panics in loop wakes

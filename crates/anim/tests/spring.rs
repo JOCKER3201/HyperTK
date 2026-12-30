@@ -3,7 +3,7 @@
 // Expected values: the closed-form solution of x'' = −k(x − x₁) − 2ζ√k x'
 // evaluated here, a 4th-order Runge–Kutta integration of the same equation,
 // androidx's documented constants and thresholds, and the cases of
-// hyper-shell-rust's motion tests (the port of hyper-shell's motion.js).
+// hyper-shell's motion tests (the port of the QML shell's motion.js).
 
 use std::time::Duration;
 
@@ -156,7 +156,7 @@ fn negative_dt_counts_as_zero_and_parameters_are_clamped() {
     assert!(limp.value.abs() < 1e-9);
 }
 
-/// hyper-shell-rust's motion tests: `run` steps by 16 ms.
+/// hyper-shell's motion tests: `run` steps by 16 ms.
 fn run(stiffness: f64, damping_ratio: f64, from: f64, to: f64, ms: f64) -> SpringState {
     let mut state = SpringState {
         value: from,

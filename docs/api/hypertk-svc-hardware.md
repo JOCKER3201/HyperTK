@@ -5,7 +5,7 @@ crate). Binding as `docs/API.md` section 2 says: implement exactly the
 public items of `crates/svc-hardware/src`; their doc comments (each
 module's documentation states its behaviour) are part of this contract.
 Where something cannot work as written, implement the closest working form,
-keep every dependant compiling (also hyper-shell-rust), and report it under
+keep every dependant compiling (also hyper-shell), and report it under
 `contract_issues`.
 
 ## 1. What it is
@@ -15,7 +15,7 @@ orientation, ambient light), switches (tablet mode, lid) and gamepad
 activity, for the shell's Osd (brightness), quick settings (Torch,
 Airplane mode, Auto-rotate) and the screensaver (gamepads). The native
 replacements of the QML shell's `brightnessctl`, `rfkill -J` and LED
-listing command lines (hyper-shell-rust's PORT-MAP section 3).
+listing command lines (hyper-shell's PORT-MAP section 3).
 
 Dependencies: `hypertk-core`, `hypertk-dbus`, `zbus`, `rustix`,
 `futures-lite`, `log`; dev: `hypertk-dbus` (feature `testing`). This agent
@@ -170,7 +170,7 @@ user-space interface, as `hypertk_present::drm` restates `drm.h`).
   `EPROTONOSUPPORT` (printed).
 - **Done**: build, tests, clippy `-D warnings`, the glibc check, and
   `cargo check --offline --workspace --all-targets` passes in HyperTK and in
-  hyper-shell-rust.
+  hyper-shell.
 
 ## 5. Implementation notes (clarifications and deviations)
 
