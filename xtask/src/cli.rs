@@ -3,7 +3,7 @@
 use std::path::Path;
 use std::process::ExitCode;
 
-use crate::{glibc, license, rig};
+use crate::{glibc, license, lua_features, rig};
 
 const USAGE: &str = "\
 cargo xtask <task>
@@ -14,6 +14,8 @@ Tasks:
   check-glibc         check the whole workspace for x86_64-unknown-linux-gnu with
                       rustup's musl toolchain (HYPERTK_GLIBC_TOOLCHAIN,
                       HYPERTK_RUSTUP_CARGO choose another)
+  check-lua-features  fail when mlua is built with the `send` or `async` feature
+                      (cargo tree -e features -i mlua over the workspace)
   rig start           start the nested test compositor and print the client
                       environment as KEY=value lines
   rig run -- <cmd>    run a command inside the test compositor's environment
@@ -21,13 +23,14 @@ Tasks:
   version             print the version
 ";
 
-/// Runs a task: `license-check`, `check-glibc`, `rig start`, `rig run --
-/// <command...>`, `help`. `args` excludes the program name; `workspace_root`
-/// is the workspace the task applies to.
+/// Runs a task: `license-check`, `check-glibc`, `check-lua-features`,
+/// `rig start`, `rig run -- <command...>`, `help`. `args` excludes the
+/// program name; `workspace_root` is the workspace the task applies to.
 pub fn run(args: &[String], workspace_root: &Path) -> ExitCode {
     match args.first().map(String::as_str) {
         Some("license-check") => license_check(workspace_root),
         Some("check-glibc") => check_glibc(workspace_root),
+        Some("check-lua-features") => check_lua_features(workspace_root),
         Some("rig") => rig::run_cli(&args[1..], workspace_root),
         Some("help" | "--help" | "-h") => {
             print!("{USAGE}");
@@ -85,6 +88,33 @@ fn check_glibc(workspace_root: &Path) -> ExitCode {
     }
 }
 
+fn check_lua_features(workspace_root: &Path) -> ExitCode {
+    match lua_features::mlua_features(workspace_root) {
+        Ok(None) => {
+            println!("check-lua-features: mlua is not in the dependency graph");
+            ExitCode::SUCCESS
+        }
+        Ok(Some(features)) => {
+            let forbidden = lua_features::forbidden(&features);
+            if forbidden.is_empty() {
+                let list: Vec<&str> = features.iter().map(String::as_str).collect();
+                println!("check-lua-features: mlua features: {}", list.join(", "));
+                ExitCode::SUCCESS
+            } else {
+                eprintln!(
+                    "check-lua-features: mlua is built with the forbidden feature(s): {}",
+                    forbidden.join(", ")
+                );
+                ExitCode::FAILURE
+            }
+        }
+        Err(error) => {
+            eprintln!("check-lua-features: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -111,6 +141,7 @@ mod tests {
         for task in [
             "license-check",
             "check-glibc",
+            "check-lua-features",
             "rig start",
             "rig run",
             "help",

@@ -86,8 +86,8 @@ fn the_directories_follow_the_xdg_order() {
 #[test]
 fn current_desktop_names() {
     assert_eq!(
-        current_desktops(Some("Hyprland:GNOME")),
-        ["Hyprland", "GNOME"]
+        current_desktops(Some("HyperDE:GNOME")),
+        ["HyperDE", "GNOME"]
     );
     assert_eq!(current_desktops(Some(":KDE::")), ["KDE"]);
     assert!(current_desktops(Some("")).is_empty());
@@ -235,7 +235,7 @@ fn the_visible_list_filters_and_sorts() {
     tree.put(
         1,
         "not.desktop",
-        &desktop("T", "true", "NotShowIn=Hyprland;"),
+        &desktop("T", "true", "NotShowIn=HyperDE;"),
     );
     tree.put(
         1,
@@ -253,7 +253,7 @@ fn the_visible_list_filters_and_sorts() {
             .collect()
     };
     assert_eq!(
-        shown(&["Hyprland"]),
+        shown(&["HyperDE"]),
         ["a.desktop", "found.desktop", "z.desktop"]
     );
     assert_eq!(
@@ -378,7 +378,7 @@ fn service(
         event_loop,
         ApplicationsOptions {
             xdg: tree.xdg.clone(),
-            desktops: names(&["Hyprland"]),
+            desktops: names(&["HyperDE"]),
             locale: None,
             path_env: Some(common::TEST_PATH.into()),
         },
@@ -420,7 +420,7 @@ fn the_first_scan_is_announced() {
         .map(|e| e.id.clone())
         .collect();
     assert_eq!(shown, ["one.desktop", "two.desktop"]);
-    assert_eq!(applications.options().desktops, ["Hyprland"]);
+    assert_eq!(applications.options().desktops, ["HyperDE"]);
     // Nothing happens while nothing changes.
     dispatch_for(&event_loop, Duration::from_millis(500));
     assert_eq!(changes.borrow().len(), 1);

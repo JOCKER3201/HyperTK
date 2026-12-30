@@ -17,7 +17,7 @@
 //!
 //! Protocol behaviour: `get_gamma_control(output)` answers `gamma_size(n)`
 //! (then [`GammaState::Ready`]) or `failed` (another client controls the
-//! output, as Hyprland allows one per output, or the output cannot do
+//! output, as HyperWM allows one per output, `protocols/gamma_control.rs`, or the output cannot do
 //! gamma; also later, when the output goes away). `set_gamma(fd)` takes a
 //! file with exactly `3 · n` native-endian `u16`s, red then green then blue
 //! (a sealed memfd here); a wrong size is refused locally with

@@ -31,7 +31,7 @@ use ash::vk::native::{
     StdVideoAV1Segmentation, StdVideoAV1SequenceHeader, StdVideoAV1TileInfo, StdVideoAV1TimingInfo,
     StdVideoDecodeAV1PictureInfo,
 };
-use hypertk_vk::ash;
+use hyperwm_vulkan::ash;
 
 use crate::bitstream::Trace;
 use crate::bitstream::reader::{BitReader, invalid, plain_std, zeroed};

@@ -51,8 +51,12 @@ fn main() {
             session_and_locale_come_from_the_environment,
         ),
         (
-            "the_session_comes_from_xdg_session_id",
-            the_session_comes_from_xdg_session_id,
+            "logind_wins_over_xdg_session_id",
+            logind_wins_over_xdg_session_id,
+        ),
+        (
+            "without_logind_xdg_session_id_names_the_session",
+            without_logind_xdg_session_id_names_the_session,
         ),
         (
             "without_any_session_there_is_an_error",
@@ -370,8 +374,8 @@ fn in_child(name: &str, env: &[(&str, &str)]) -> bool {
 
 fn session_and_locale_come_from_the_environment() {
     // The agent asks logind for this process's session when there is no
-    // option and no `XDG_SESSION_ID`; the locale is the first non-empty of
-    // LC_ALL, LC_MESSAGES and LANG (locale(7)): here LC_MESSAGES.
+    // option; the locale is the first non-empty of LC_ALL, LC_MESSAGES and
+    // LANG (locale(7)): here LC_MESSAGES.
     let env = [
         ("LC_ALL", ""),
         ("LC_MESSAGES", "pl_PL.UTF-8"),
@@ -404,11 +408,13 @@ fn session_and_locale_come_from_the_environment() {
     });
 }
 
-fn the_session_comes_from_xdg_session_id() {
-    // `XDG_SESSION_ID` (set by the login manager) names the session: logind
-    // is not asked. With LC_ALL and LC_MESSAGES unset, LANG is the locale.
+fn logind_wins_over_xdg_session_id() {
+    // logind's session of this process names the session although
+    // `XDG_SESSION_ID` names another one (inherited from another session):
+    // polkitd compares the subject with the session logind gives the caller.
+    // With LC_ALL and LC_MESSAGES unset, LANG is the locale.
     let env = [("XDG_SESSION_ID", "c9"), ("LANG", "fr_FR.UTF-8")];
-    if in_child("the_session_comes_from_xdg_session_id", &env) {
+    if in_child("logind_wins_over_xdg_session_id", &env) {
         return;
     }
     assert_eq!(std::env::var("XDG_SESSION_ID").as_deref(), Ok("c9"));
@@ -422,8 +428,36 @@ fn the_session_comes_from_xdg_session_id() {
         opts.locale = None;
         let agent = PolkitAgent::register(&system, opts, |_| {}).await.unwrap();
         until(|| agent.is_registered()).await;
+        assert_eq!(logind.pids(), [std::process::id()]);
+        assert_eq!(agent.session_id(), "c7");
+        assert_eq!(
+            setup.polkit.call_texts(),
+            [String::from(
+                "RegisterAuthenticationAgent unix-session session-id=c7 locale=fr_FR.UTF-8 \
+                 path=/org/freedesktop/PolicyKit1/AuthenticationAgent"
+            )]
+        );
+    });
+}
+
+fn without_logind_xdg_session_id_names_the_session() {
+    // No logind on the bus: `XDG_SESSION_ID` (set by the login manager)
+    // names the session.
+    let env = [("XDG_SESSION_ID", "c9"), ("LANG", "fr_FR.UTF-8")];
+    if in_child("without_logind_xdg_session_id_names_the_session", &env) {
+        return;
+    }
+    assert_eq!(std::env::var("XDG_SESSION_ID").as_deref(), Ok("c9"));
+    let Some(setup) = start("pkxdn") else { return };
+    let event_loop = EventLoop::new().unwrap();
+    run(&event_loop, async {
+        let system = setup.bus.connect().await.unwrap();
+        let mut opts = options("ok", &log_path("xdn"));
+        opts.session_id = None;
+        opts.locale = None;
+        let agent = PolkitAgent::register(&system, opts, |_| {}).await.unwrap();
+        until(|| agent.is_registered()).await;
         assert_eq!(agent.session_id(), "c9");
-        assert!(logind.pids().is_empty(), "logind was asked");
         assert_eq!(
             setup.polkit.call_texts(),
             [String::from(

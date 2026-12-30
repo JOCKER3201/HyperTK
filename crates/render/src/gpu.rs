@@ -7,7 +7,7 @@
 use std::collections::HashMap;
 
 use hypertk_shaders::ShaderModule;
-use hypertk_vk::{Context, ash, vk};
+use hyperwm_vulkan::{Context, ash, vk};
 
 use crate::Error;
 use crate::shaders;

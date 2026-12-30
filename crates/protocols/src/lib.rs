@@ -82,8 +82,8 @@ pub const PROTOCOL_FILES: &[(&str, &str)] = &[
     ),
     ("ext_image_copy_capture_v1", "ext-image-copy-capture-v1.xml"),
     (
-        "hyprland_toplevel_export_v1",
-        "hyprland-toplevel-export-v1.xml",
+        "hyperwm_toplevel_export_v1",
+        "hyperwm-toplevel-export-v1.xml",
     ),
     (
         "wlr_screencopy_unstable_v1",
@@ -95,7 +95,7 @@ pub const PROTOCOL_FILES: &[(&str, &str)] = &[
         "wlr_gamma_control_unstable_v1",
         "wlr-gamma-control-unstable-v1.xml",
     ),
-    ("hyprland_ctm_control_v1", "hyprland-ctm-control-v1.xml"),
+    ("hyperwm_ctm_control_v1", "hyperwm-ctm-control-v1.xml"),
     ("ext_data_control_v1", "ext-data-control-v1.xml"),
     (
         "wlr_data_control_unstable_v1",
@@ -296,12 +296,13 @@ pub mod ext_image_copy_capture_v1 {
     include!(concat!(env!("OUT_DIR"), "/ext_image_copy_capture_v1.rs"));
 }
 
-/// `hyprland-toplevel-export-v1.xml` from hyprland-protocols (BSD-3-Clause;
-/// window capture by Hyprland window address or wlr handle).
+/// `hyperwm-toplevel-export-v1.xml` from HyperWM (hyprland-protocols' file
+/// with HyperWM's names, BSD-3-Clause; window capture by window address or
+/// wlr handle).
 #[rustfmt::skip]
 #[allow(clippy::too_many_arguments, clippy::type_complexity, clippy::module_inception, dead_code, missing_docs)]
-pub mod hyprland_toplevel_export_v1 {
-    include!(concat!(env!("OUT_DIR"), "/hyprland_toplevel_export_v1.rs"));
+pub mod hyperwm_toplevel_export_v1 {
+    include!(concat!(env!("OUT_DIR"), "/hyperwm_toplevel_export_v1.rs"));
 }
 
 /// `wlr-screencopy-unstable-v1.xml` from wlr-protocols, as vendored by Hyprland
@@ -336,12 +337,13 @@ pub mod wlr_gamma_control_unstable_v1 {
     include!(concat!(env!("OUT_DIR"), "/wlr_gamma_control_unstable_v1.rs"));
 }
 
-/// `hyprland-ctm-control-v1.xml` from hyprland-protocols (BSD-3-Clause; colour
+/// `hyperwm-ctm-control-v1.xml` from HyperWM (hyprland-protocols' file with
+/// HyperWM's names, version 2 with `blocked`, BSD-3-Clause; colour
 /// transformation matrices per output).
 #[rustfmt::skip]
 #[allow(clippy::too_many_arguments, clippy::type_complexity, clippy::module_inception, dead_code, missing_docs)]
-pub mod hyprland_ctm_control_v1 {
-    include!(concat!(env!("OUT_DIR"), "/hyprland_ctm_control_v1.rs"));
+pub mod hyperwm_ctm_control_v1 {
+    include!(concat!(env!("OUT_DIR"), "/hyperwm_ctm_control_v1.rs"));
 }
 
 /// `staging/ext-data-control/ext-data-control-v1.xml` from wayland-protocols

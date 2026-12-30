@@ -10,11 +10,37 @@ use std::ptr::NonNull;
 
 use hypertk_protocols::{linux_dmabuf_v1, wayland};
 use hypertk_render::{ExternalTextureOptions, Renderer, Texture};
-use hypertk_vk::format::{self, fourcc};
-use hypertk_vk::{Image, ImageDesc, vk};
 use hypertk_wayland_client::Sp;
+use hyperwm_vulkan::format::format_info;
+use hyperwm_vulkan::{Image, vk};
 
 use crate::error::Error;
+
+/// `DRM_FORMAT_MOD_LINEAR` (`drm_fourcc.h`, MIT).
+pub(crate) const DRM_FORMAT_MOD_LINEAR: u64 = 0;
+/// `DRM_FORMAT_MOD_INVALID`.
+pub(crate) const DRM_FORMAT_MOD_INVALID: u64 = 0x00ff_ffff_ffff_ffff;
+
+/// The DRM formats this crate reads (`drm_fourcc.h`, MIT).
+pub(crate) mod fourcc {
+    /// `fourcc_code(a, b, c, d)`.
+    const fn code(a: u8, b: u8, c: u8, d: u8) -> u32 {
+        (a as u32) | ((b as u32) << 8) | ((c as u32) << 16) | ((d as u32) << 24)
+    }
+
+    /// `DRM_FORMAT_ABGR8888`.
+    pub const ABGR8888: u32 = code(b'A', b'B', b'2', b'4');
+    /// `DRM_FORMAT_XBGR8888`.
+    pub const XBGR8888: u32 = code(b'X', b'B', b'2', b'4');
+    /// `DRM_FORMAT_ARGB2101010`.
+    pub const ARGB2101010: u32 = code(b'A', b'R', b'3', b'0');
+    /// `DRM_FORMAT_XRGB2101010`.
+    pub const XRGB2101010: u32 = code(b'X', b'R', b'3', b'0');
+    /// `DRM_FORMAT_ABGR2101010`.
+    pub const ABGR2101010: u32 = code(b'A', b'B', b'3', b'0');
+    /// `DRM_FORMAT_XBGR2101010`.
+    pub const XBGR2101010: u32 = code(b'X', b'B', b'3', b'0');
+}
 
 /// `wl_shm.format` codes of the formats this crate reads.
 pub(crate) mod shm_format {
@@ -282,27 +308,22 @@ impl CaptureBuffer {
     /// as an external texture (foreign; opaque for X formats).
     pub(crate) fn dmabuf(
         dmabuf: &linux_dmabuf_v1::CcZwpLinuxDmabufV1,
-        vulkan: &hypertk_vk::Context,
+        vulkan: &hyperwm_vulkan::Context,
         renderer: &mut Renderer,
         width: u32,
         height: u32,
         fourcc: u32,
         modifiers: Vec<u64>,
     ) -> Result<CaptureBuffer, Error> {
-        let info = format::format_info(fourcc)
+        let info = format_info(fourcc)
             .ok_or_else(|| Error::Unsupported(format!("dmabuf format {fourcc:#x}")))?;
-        let image = Image::new(
+        let image = Image::new_exportable(
             vulkan,
-            &ImageDesc {
-                width,
-                height,
-                format: info.vk_format,
-                usage: vk::ImageUsageFlags::SAMPLED,
-                modifiers,
-                exportable: true,
-                host_visible: false,
-                mip_levels: 1,
-            },
+            width,
+            height,
+            fourcc,
+            &modifiers,
+            vk::ImageUsageFlags::SAMPLED,
         )?;
         let exported = image.export_dmabuf()?;
         let modifier = exported.modifier;

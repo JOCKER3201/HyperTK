@@ -21,8 +21,8 @@
 //!   connection (the ones `hypertk::Screens` bound); `parent` (version 3)
 //!   names another handle or none.
 //! - With ext-foreign-toplevel-list, each ext handle is paired with the wlr
-//!   handle of the same window to give [`Toplevel::identifier`] (Hyprland
-//!   0.57.2: the window's `stableId` in hex, as `j/clients` reports it) and
+//!   handle of the same window to give [`Toplevel::identifier`] (HyperWM:
+//!   the window's `stableId` in hex, as `j/clients` reports it) and
 //!   the ext handle for ext-image-capture-source. Pairing rule: when an ext
 //!   handle's first `done` arrives, it pairs with the unpaired wlr toplevel
 //!   with the same app id and title (the oldest of several); an ext handle
@@ -368,7 +368,7 @@ impl Toplevels {
     }
 
     /// The toplevel with this ext-foreign-toplevel-list identifier
-    /// (Hyprland: a client's `stableId`).
+    /// (HyperWM: a client's `stableId`).
     pub fn find_by_identifier(&self, identifier: &str) -> Option<Toplevel> {
         self.inner
             .state

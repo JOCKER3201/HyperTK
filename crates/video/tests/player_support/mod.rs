@@ -8,7 +8,7 @@
 #![allow(dead_code)]
 
 use hypertk_video::decode::PlanarFrame;
-use hypertk_vk::vk;
+use hyperwm_vulkan::vk;
 
 /// Results of a `harness = false` test, printed in libtest's format.
 #[derive(Default)]

@@ -20,7 +20,7 @@
 // - the idle watch (2 s, honouring inhibitors) turns idle without input,
 //   and stays active while the window holds an idle inhibitor.
 //
-// Run: `HYPERTK_RIG_HYPRLAND=<Hyprland> cargo xtask rig run -- cargo test
+// Run: `HYPERTK_RIG_HYPERWM=<hyperwm> cargo xtask rig run -- cargo test
 // -p hypertk-demo --test rig_services -- --ignored --test-threads=1`.
 // Expected values are what the test serves and sends (the D-Bus interfaces'
 // property names and types from their specifications: UPower's Device.xml,
@@ -82,7 +82,7 @@ fn rig_command(program: impl Into<OsString>) -> Command {
                 | "XDG_DATA_HOME"
                 | "XDG_STATE_HOME"
                 | "WAYLAND_DISPLAY"
-                | "HYPRLAND_INSTANCE_SIGNATURE"
+                | "HYPERWM_INSTANCE_SIGNATURE"
                 | "DBUS_SESSION_BUS_ADDRESS"
         ) || name.starts_with("VK_");
         if wanted {
@@ -485,7 +485,7 @@ fn send_notification() {
 // ----------------------------------------------------------------------
 
 #[test]
-#[ignore = "needs the rig: HYPERTK_RIG_HYPRLAND=<Hyprland> cargo xtask rig run -- cargo test -p hypertk-demo --test rig_services -- --ignored --test-threads=1"]
+#[ignore = "needs the rig: HYPERTK_RIG_HYPERWM=<hyperwm> cargo xtask rig run -- cargo test -p hypertk-demo --test rig_services -- --ignored --test-threads=1"]
 fn every_service_shows_in_the_services_window() {
     let (_upower, _player) = serve_upower_and_player();
     let mut gallery = gallery(&[], "services");
@@ -568,7 +568,7 @@ fn every_service_shows_in_the_services_window() {
 }
 
 #[test]
-#[ignore = "needs the rig: HYPERTK_RIG_HYPRLAND=<Hyprland> cargo xtask rig run -- cargo test -p hypertk-demo --test rig_services -- --ignored --test-threads=1"]
+#[ignore = "needs the rig: HYPERTK_RIG_HYPERWM=<hyperwm> cargo xtask rig run -- cargo test -p hypertk-demo --test rig_services -- --ignored --test-threads=1"]
 fn an_idle_inhibitor_keeps_the_session_active() {
     // Without an inhibitor the 2 s watch turns idle (no input in the rig).
     {

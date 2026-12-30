@@ -117,24 +117,24 @@ fn strings(list: &[&str]) -> Vec<String> {
 fn the_files_come_in_precedence_order() {
     let tree = Tree::new("mimeapps-files");
     let root = &tree.root;
-    let files = mimeapps_files(&tree.xdg, &names(&["Hyprland", "GNOME"]));
+    let files = mimeapps_files(&tree.xdg, &names(&["HyperDE", "GNOME"]));
     let expected: Vec<PathBuf> = [
-        "home/.config/hyprland-mimeapps.list",
+        "home/.config/hyperde-mimeapps.list",
         "home/.config/gnome-mimeapps.list",
         "home/.config/mimeapps.list",
-        "etc1/hyprland-mimeapps.list",
+        "etc1/hyperde-mimeapps.list",
         "etc1/gnome-mimeapps.list",
         "etc1/mimeapps.list",
-        "etc2/hyprland-mimeapps.list",
+        "etc2/hyperde-mimeapps.list",
         "etc2/gnome-mimeapps.list",
         "etc2/mimeapps.list",
-        "home/.local/share/applications/hyprland-mimeapps.list",
+        "home/.local/share/applications/hyperde-mimeapps.list",
         "home/.local/share/applications/gnome-mimeapps.list",
         "home/.local/share/applications/mimeapps.list",
-        "usr1/share/applications/hyprland-mimeapps.list",
+        "usr1/share/applications/hyperde-mimeapps.list",
         "usr1/share/applications/gnome-mimeapps.list",
         "usr1/share/applications/mimeapps.list",
-        "usr2/share/applications/hyprland-mimeapps.list",
+        "usr2/share/applications/hyperde-mimeapps.list",
         "usr2/share/applications/gnome-mimeapps.list",
         "usr2/share/applications/mimeapps.list",
     ]
@@ -209,7 +209,7 @@ fn defaults_tree(name: &str) -> Tree {
     );
     // A desktop-specific file beats the general one in the same directory.
     write(
-        &tree.root.join("home/.config/hyprland-mimeapps.list"),
+        &tree.root.join("home/.config/hyperde-mimeapps.list"),
         "[Default Applications]\ntext/plain=a.desktop\n",
     );
     tree
@@ -229,7 +229,7 @@ fn defaults_follow_the_files_precedence() {
     // The desktop-specific file only counts in that desktop.
     assert_eq!(default("text/plain", &[]).as_deref(), Some("b.desktop"));
     assert_eq!(
-        default("text/plain", &["Hyprland"]).as_deref(),
+        default("text/plain", &["HyperDE"]).as_deref(),
         Some("a.desktop")
     );
     assert_eq!(
@@ -238,7 +238,7 @@ fn defaults_follow_the_files_precedence() {
     );
     // MIME types are compared in lower case.
     assert_eq!(
-        default("TEXT/Plain", &["Hyprland"]).as_deref(),
+        default("TEXT/Plain", &["HyperDE"]).as_deref(),
         Some("a.desktop")
     );
     // No default and no association: none.
@@ -259,7 +259,7 @@ fn defaults_agree_with_gio() {
         ("audio/flac", None),
         ("audio/ogg", None),
         ("text/plain", None),
-        ("text/plain", Some("Hyprland")),
+        ("text/plain", Some("HyperDE")),
         ("text/plain", Some("GNOME")),
     ] {
         let desktops: Vec<&str> = desktop.into_iter().collect();
@@ -422,17 +422,17 @@ fn a_terminal_list_is_parsed() {
 #[test]
 fn terminal_files_come_in_order() {
     let tree = Tree::new("terminals-files");
-    let files = terminal_list_files(&tree.xdg, &names(&["Hyprland"]));
+    let files = terminal_list_files(&tree.xdg, &names(&["HyperDE"]));
     let expected: Vec<PathBuf> = [
-        "home/.config/hyprland-xdg-terminals.list",
+        "home/.config/hyperde-xdg-terminals.list",
         "home/.config/xdg-terminals.list",
-        "etc1/hyprland-xdg-terminals.list",
+        "etc1/hyperde-xdg-terminals.list",
         "etc1/xdg-terminals.list",
-        "etc2/hyprland-xdg-terminals.list",
+        "etc2/hyperde-xdg-terminals.list",
         "etc2/xdg-terminals.list",
-        "usr1/share/xdg-terminal-exec/hyprland-xdg-terminals.list",
+        "usr1/share/xdg-terminal-exec/hyperde-xdg-terminals.list",
         "usr1/share/xdg-terminal-exec/xdg-terminals.list",
-        "usr2/share/xdg-terminal-exec/hyprland-xdg-terminals.list",
+        "usr2/share/xdg-terminal-exec/hyperde-xdg-terminals.list",
         "usr2/share/xdg-terminal-exec/xdg-terminals.list",
     ]
     .iter()
@@ -466,7 +466,7 @@ fn the_preferred_terminal() {
     terminal(&tree, "xterm.desktop", "");
     tree.app(1, "editor.desktop", "Categories=Utility;");
     let catalog = tree.catalog();
-    let desktops = names(&["Hyprland"]);
+    let desktops = names(&["HyperDE"]);
     let preferred = || preferred_terminal(&catalog, &tree.xdg, &desktops);
 
     // Without a list, the installed terminals by id.
@@ -492,7 +492,7 @@ fn the_preferred_terminal() {
     );
     // A desktop-specific list beats the general one.
     write(
-        &tree.root.join("home/.config/hyprland-xdg-terminals.list"),
+        &tree.root.join("home/.config/hyperde-xdg-terminals.list"),
         "foot.desktop\n",
     );
     assert_eq!(preferred(), Some(choice("foot.desktop", None, "-e")));
@@ -512,7 +512,7 @@ fn the_fallback_terminal_honours_marks_and_visibility() {
     terminal(&tree, "hidden.desktop", "Hidden=true");
     terminal(&tree, "other-de.desktop", "OnlyShowIn=GNOME;");
     let catalog = tree.catalog();
-    let desktops = names(&["Hyprland"]);
+    let desktops = names(&["HyperDE"]);
     let id = |desktops: &[String]| {
         preferred_terminal(&catalog, &tree.xdg, desktops).map(|choice| choice.id)
     };
@@ -625,7 +625,7 @@ fn scan_tree(name: &str) -> Tree {
         "[Default Applications]\ntext/html=a.desktop\n",
     );
     write(
-        &tree.root.join("home/.config/hyprland-mimeapps.list"),
+        &tree.root.join("home/.config/hyperde-mimeapps.list"),
         "[Default Applications]\ntext/plain=mine.desktop\n",
     );
     write(
@@ -642,7 +642,7 @@ fn scan_tree(name: &str) -> Tree {
 #[test]
 fn the_scan_equals_the_scripts_output() {
     let tree = scan_tree("mimeapps-scan");
-    let desktops = names(&["Hyprland"]);
+    let desktops = names(&["HyperDE"]);
     let scan = default_apps_scan(&tree.xdg, &desktops);
     let (files, desktop_files) = run_read_script(&tree, &desktops);
 
@@ -803,7 +803,7 @@ fn shell_default(tree: &Tree, desktops: &[String], mime: &str) -> Option<String>
 #[test]
 fn defaults_equal_the_shells_resolution() {
     let tree = scan_tree("mimeapps-shell");
-    let desktops = names(&["Hyprland"]);
+    let desktops = names(&["HyperDE"]);
     let apps = MimeApps::load(&tree.xdg, &desktops);
     let catalog = tree.catalog();
     for mime in [

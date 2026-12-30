@@ -36,9 +36,10 @@ pub fn skip(reason: &str) {
     println!("skipped: {reason}");
 }
 
-/// Whether the real GPU may be used (`HYPERTK_TEST_REAL_GPU=1`).
+/// Whether the real GPU may be used (`HYPERTK_TEST_REAL_GPU=1` or
+/// `HYPERWM_TEST_REAL_GPU=1`).
 pub fn real_gpu() -> bool {
-    std::env::var("HYPERTK_TEST_REAL_GPU").is_ok_and(|v| v == "1")
+    hypertk_render::testing::real_gpu_requested()
 }
 
 /// `name` found in the test's `PATH`.

@@ -14,7 +14,6 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use common::{Env, wait_for_changes};
-use hypertk_dconf::migrate::{MigrationSources, OldSetting, migrate};
 use hypertk_dconf::schema::compile_dir;
 use hypertk_dconf::service::{self, ServiceOptions};
 use hypertk_dconf::{
@@ -98,6 +97,33 @@ fn two_clients_see_each_others_changes() {
     std::thread::sleep(Duration::from_millis(200));
     assert!(reader.dispatch().is_empty());
     assert_eq!(reader.read("/x/z"), Some(Variant::Uint64(6)));
+}
+
+#[test]
+fn a_foreign_change_is_read_before_its_dispatch_and_still_reported() {
+    let Some(env) = Env::with_service("stale") else {
+        return;
+    };
+    let writer = env.client();
+    let reader = env.client();
+    reader.watch("/org/hypertk/");
+    assert_eq!(reader.read("/org/hypertk/test/banners"), None);
+    writer
+        .write("/org/hypertk/test/banners", Some(Variant::Boolean(false)))
+        .unwrap();
+    writer.sync().unwrap();
+    // The service wrote the database and set the reader's invalidation flag
+    // before it answered: the reader sees the value without dispatching, as
+    // libdconf does.
+    assert_eq!(
+        reader.read("/org/hypertk/test/banners"),
+        Some(Variant::Boolean(false))
+    );
+    assert_eq!(reader.list("/org/hypertk/test/"), ["banners"]);
+    // The change event was not consumed by the read.
+    let changes = wait_for_changes(&reader, TIMEOUT, |c| !c.is_empty());
+    assert!(!changes[0].own);
+    assert_eq!(changes[0].full_paths(), ["/org/hypertk/test/banners"]);
 }
 
 #[test]
@@ -565,83 +591,4 @@ fn run_stops_on_the_flag_and_refuses_an_owned_name() {
         std::thread::sleep(Duration::from_millis(20));
     }
     thread.join().unwrap().unwrap();
-}
-
-#[test]
-fn migration_runs_once() {
-    let Some(env) = Env::with_service("migrate") else {
-        return;
-    };
-    let shell_dir = env.config_home.join("hyperde/hyper-shell");
-    std::fs::create_dir_all(&shell_dir).unwrap();
-    std::fs::copy(
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/settings.json"),
-        shell_dir.join("settings.json"),
-    )
-    .unwrap();
-    std::fs::create_dir_all(env.config_home.join("hyperde/hyprland/hyperde")).unwrap();
-    std::fs::write(
-        env.config_home
-            .join("hyperde/hyprland/hyperde/workspaces.lua"),
-        "return {}\n",
-    )
-    .unwrap();
-    let sources = MigrationSources::locate(&env.config_home, None);
-    assert_eq!(sources.settings_json, Some(shell_dir.join("settings.json")));
-    assert_eq!(sources.hyperde_dir, Some(env.config_home.join("hyperde")));
-    let explicit = MigrationSources::locate(&env.config_home, Some(&env.tmp.0));
-    assert_eq!(explicit.settings_json, None);
-
-    let map = |setting: &OldSetting<'_>| -> Vec<(String, Variant)> {
-        match setting {
-            OldSetting::Json {
-                path: "bar.height",
-                value,
-            } => vec![(
-                "/org/hyperde/shell/bar/height".into(),
-                Variant::Int32(value.as_i64().unwrap() as i32),
-            )],
-            OldSetting::Json {
-                path: "dock.pinnedApps",
-                value,
-            } => vec![(
-                "/org/hyperde/shell/dock/pinned".into(),
-                Variant::string_array(
-                    &value
-                        .as_array()
-                        .unwrap()
-                        .iter()
-                        .map(|v| v.as_str().unwrap())
-                        .collect::<Vec<_>>(),
-                ),
-            )],
-            OldSetting::File { path, content } if path.ends_with("workspaces.lua") => vec![(
-                "/org/hyperde/hyprland/workspaces-lua".into(),
-                Variant::String(String::from_utf8_lossy(content).into_owned()),
-            )],
-            _ => Vec::new(),
-        }
-    };
-    let client = env.client();
-    let marker = "/org/hyperde/migrated";
-    let report = migrate(&client, &sources, marker, &map).unwrap();
-    assert!(!report.already_done);
-    assert_eq!(
-        report.written,
-        [
-            "/org/hyperde/hyprland/workspaces-lua",
-            "/org/hyperde/shell/bar/height",
-            "/org/hyperde/shell/dock/pinned",
-        ]
-    );
-    assert_eq!(report.skipped, ["bar.autoHide", "theme", "unknownSetting"]);
-    assert_eq!(client.read(marker), Some(Variant::Boolean(true)));
-    assert_eq!(
-        client.read("/org/hyperde/shell/bar/height"),
-        Some(Variant::Int32(48))
-    );
-    let again = migrate(&client, &sources, marker, &map).unwrap();
-    assert!(again.already_done);
-    // The old files stay.
-    assert!(shell_dir.join("settings.json").is_file());
 }

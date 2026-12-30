@@ -269,6 +269,7 @@ fn layer_surface_protocol_flow() {
         keyboard: KeyboardInteractivity::OnDemand,
         namespace: "hypertk-test".into(),
         output: None,
+        ..LayerWindowOptions::default()
     };
     let layer = LayerShellSurface::new(&shell, &surface, None, &options).expect("layer surface");
     let configures: Rc<RefCell<Vec<(u32, Size)>>> = Rc::default();

@@ -59,6 +59,20 @@ pub fn image_loader() -> Option<Rc<ImageLoader>> {
     IMAGE_LOADER.with(|slot| slot.borrow().clone())
 }
 
+/// Removes the thread's image loader (an embedded app that drops leaves no
+/// thread-local behind, docs/EMBEDDED.md section 7.4): the loader holds the
+/// app's event loop, which must not outlive the app.
+pub(crate) fn clear_image_loader() {
+    let removed = IMAGE_LOADER
+        .try_with(|slot| slot.borrow_mut().take())
+        .ok()
+        .flatten();
+    if removed.is_some() {
+        let _ = IMAGE_LOADER_VERSION.try_with(|version| version.update(|v| *v += 1));
+    }
+    drop(removed);
+}
+
 thread_local! {
     static FONT_DB: RefCell<Option<Rc<RefCell<FontDb>>>> = const { RefCell::new(None) };
     static IMAGE_LOADER: RefCell<Option<Rc<ImageLoader>>> = const { RefCell::new(None) };

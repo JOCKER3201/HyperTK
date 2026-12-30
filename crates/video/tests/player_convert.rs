@@ -8,6 +8,7 @@
 
 mod player_support;
 
+use hypertk_render::testing::Driver;
 use hypertk_video::decode::{PlanarFrame, VideoDevice, upload_picture};
 use hypertk_video::player::convert::TARGET_FORMATS;
 use hypertk_video::player::{
@@ -17,7 +18,7 @@ use hypertk_video::{
     ChromaLocation, ColorInfo, ColorPrimaries, ContentLightLevel, HdrMetadata, MatrixCoefficients,
     TransferCharacteristics,
 };
-use hypertk_vk::{Context, ContextOptions, vk};
+use hyperwm_vulkan::{Context, ContextOptions, vk};
 use player_support::*;
 
 struct Gpu {
@@ -540,12 +541,15 @@ fn arguments(gpu: &mut Gpu) {
 }
 
 fn main() {
-    let real = std::env::var("HYPERTK_TEST_REAL_GPU").is_ok_and(|v| v == "1");
     // SAFETY: first in main, while the process is single-threaded.
-    if !real && !unsafe { hypertk_vk::testing::use_lavapipe() } {
-        println!("skipped: lavapipe (Mesa's software Vulkan) is not installed");
-        return;
-    }
+    let real = match unsafe { hypertk_render::testing::select_driver() } {
+        Driver::RealGpu => true,
+        Driver::Lavapipe => false,
+        Driver::Missing => {
+            println!("skipped: lavapipe (Mesa's software Vulkan) is not installed");
+            return;
+        }
+    };
     let ctx = match Context::new(&ContextOptions {
         application_name: "hypertk-video converter tests".into(),
         allow_software: !real,

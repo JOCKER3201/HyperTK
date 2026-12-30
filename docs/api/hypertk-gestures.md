@@ -271,9 +271,9 @@ swipe or long press has begun in the sequence:
    deadline = down time + `timeout`.
 2. Dropped, silently, by: another finger down, a motion farther than
    `slop_dp × px_per_dp` from the down point, `Up`, `Cancel`, an edge swipe
-   starting from it, `cancel_long_press()` (HyperDE's
-   `hl.dsp.cancel_long_press`: a consumer that keeps a resting finger calls
-   it on the press, as the shell's KeepTouch and TouchDragHandler do),
+   starting from it, `cancel_long_press()` (HyperWM's `cancellongpress`
+   dispatcher: a consumer that keeps a resting finger sends it on the press,
+   as the shell's KeepTouch and TouchDragHandler do),
    `set_locked(true)`.
 3. At the deadline (dropped instead when dragging): `Begin` `LongPress`
    with `slots [slot]` at the down point (patch 0001 clicks where the finger
@@ -462,6 +462,6 @@ gestures-touchscreen (`tests/touchscreen.rs`, `tests/navigation.rs`), at
 
 The consumers' adapters (HyperWM's libinput events, the shell's seat),
 gestures on tablets and styluses, kinetic scrolling (the hold's use) and the
-policy that maps outcomes to actions (the shell's). Hyprland's touchscreen
-workspace swipe options are HyperWM's to map onto `EdgeSwipe` and
-`TouchSwipe` bindings later.
+policy that maps outcomes to actions (the shell's). HyperWM's touchscreen
+workspace swipe options (inherited from Hyprland) are its own to map onto
+`EdgeSwipe` and `TouchSwipe` bindings later.

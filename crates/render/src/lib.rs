@@ -36,6 +36,7 @@ mod external;
 mod gpu;
 mod prim;
 mod record;
+pub mod testing;
 mod textures;
 
 /// The renderer's own shaders, compiled by `build.rs`.
@@ -46,16 +47,17 @@ mod shaders {
 use std::cell::RefCell;
 use std::fmt;
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 use hypertk_core::geom::{Color, IRect, Region};
 use hypertk_scene::{Scene, TextureId};
 use hypertk_text::{FontDb, Rasterizer};
-use hypertk_vk::{Buffer, CommandPool, Context, Image, ImageDesc, TimelineSemaphore, vk};
+use hyperwm_vulkan::{Buffer, CommandPool, Context, Image, ImageDesc, TimelineSemaphore, vk};
 
 use crate::atlas::Atlas;
 use crate::gpu::Gpu;
 use crate::record::FrameSlot;
-use crate::textures::{OffscreenPool, Registry, TextureEntry};
+use crate::textures::{OffscreenPool, Registry, TextureEntry, TextureImage, TrimPolicy};
 
 pub use crate::external::ExternalTextureOptions;
 
@@ -63,7 +65,7 @@ pub use crate::external::ExternalTextureOptions;
 #[derive(Debug)]
 pub enum Error {
     /// A Vulkan error.
-    Vulkan(hypertk_vk::Error),
+    Vulkan(hyperwm_vulkan::Error),
     /// A texture or target format the renderer cannot use.
     Unsupported(String),
 }
@@ -79,15 +81,15 @@ impl fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
-impl From<hypertk_vk::Error> for Error {
-    fn from(e: hypertk_vk::Error) -> Error {
+impl From<hyperwm_vulkan::Error> for Error {
+    fn from(e: hyperwm_vulkan::Error) -> Error {
         Error::Vulkan(e)
     }
 }
 
 impl From<vk::Result> for Error {
     fn from(r: vk::Result) -> Error {
-        Error::Vulkan(hypertk_vk::Error::Vulkan(r))
+        Error::Vulkan(hyperwm_vulkan::Error::Vk(r))
     }
 }
 
@@ -201,6 +203,17 @@ impl Default for RendererOptions {
     }
 }
 
+/// The size of the renderer's pool of offscreen images (the targets of
+/// layers and blur levels), from [`Renderer::offscreen_stats`].
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct OffscreenStats {
+    /// Pooled images, in use or kept for reuse.
+    pub images: usize,
+    /// Their texel bytes (width × height × 4; the driver may round the
+    /// allocations up).
+    pub bytes: u64,
+}
+
 /// The renderer of one Vulkan device; shared by every window of a process.
 pub struct Renderer {
     pub(crate) options: RendererOptions,
@@ -219,12 +232,24 @@ pub struct Renderer {
     pub(crate) gpu: Gpu,
 }
 
-/// Offscreen layers unused for this many frames are freed by
-/// [`Renderer::trim`].
-const OFFSCREEN_KEEP_FRAMES: u64 = 60;
+/// Offscreen images unused for this many frames are freed (every frame
+/// trims the pool, and so does [`Renderer::trim`]).
+const OFFSCREEN_KEEP_FRAMES: u64 = 30;
 
-/// Atlas pages unused for this many frames are freed by
-/// [`Renderer::trim`].
+/// Offscreen images unused for this long are freed too: frames stop when
+/// the windows are idle, so the frame count alone would keep them.
+const OFFSCREEN_KEEP_TIME: Duration = Duration::from_secs(1);
+
+/// Bytes of offscreen images above which the least recently used ones are
+/// freed at once (those of the last [`OFFSCREEN_RECENT_FRAMES`] frames
+/// stay: the current scene needs them).
+const OFFSCREEN_BUDGET: u64 = 256 << 20;
+
+/// Frames whose offscreen images the byte budget never frees.
+const OFFSCREEN_RECENT_FRAMES: u64 = 8;
+
+/// Atlas pages unused for this many frames are freed (every frame trims,
+/// and so does [`Renderer::trim`]).
 const ATLAS_KEEP_FRAMES: u64 = 600;
 
 impl Renderer {
@@ -267,6 +292,7 @@ impl Renderer {
         for set in sets {
             frames.push(FrameSlot::new(&gpu, &command_pool, set)?);
         }
+        let max_dimension = gpu.max_image_dimension;
         let mut registry = Registry::new();
         let white = registry.create(&mut gpu, 1, 1, vk::Format::R8G8B8A8_UNORM, 1)?;
         registry.queue_upload(white, IRect::new(0, 0, 1, 1), &[255; 4], false);
@@ -275,7 +301,7 @@ impl Renderer {
             registry,
             atlas: Atlas::new(options.atlas_size),
             rasterizer: Rasterizer::new(),
-            offscreen: OffscreenPool::new(),
+            offscreen: OffscreenPool::new(max_dimension),
             frames,
             frame_pool,
             timeline,
@@ -382,6 +408,7 @@ impl Renderer {
             .texture_set(image.view, vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)?;
         let (width, height) = (image.extent.width, image.extent.height);
         let coverage = image.format == vk::Format::R8_UNORM;
+        let image = TextureImage::from_image(image);
         let mip_levels = image.mip_levels;
         let id = self.registry.insert(TextureEntry {
             image,
@@ -445,16 +472,12 @@ impl Renderer {
         }
         let image = Image::new(
             &self.gpu.ctx,
-            &ImageDesc {
+            &ImageDesc::new(
                 width,
                 height,
-                format: vk::Format::R8G8B8A8_UNORM,
-                usage: vk::ImageUsageFlags::COLOR_ATTACHMENT | vk::ImageUsageFlags::TRANSFER_SRC,
-                modifiers: Vec::new(),
-                exportable: false,
-                host_visible: false,
-                mip_levels: 1,
-            },
+                vk::Format::R8G8B8A8_UNORM,
+                vk::ImageUsageFlags::COLOR_ATTACHMENT | vk::ImageUsageFlags::TRANSFER_SRC,
+            ),
         )?;
         let size = width as u64 * height as u64 * 4;
         let readback = Buffer::new(
@@ -488,21 +511,70 @@ impl Renderer {
         Ok(pixels)
     }
 
-    /// Frees pooled offscreen layers and atlas pages that were not used for
-    /// a while.
+    /// The size of the pool of offscreen images (diagnostics and leak
+    /// tests).
+    pub fn offscreen_stats(&self) -> OffscreenStats {
+        OffscreenStats {
+            images: self.offscreen.images.len(),
+            bytes: self
+                .offscreen
+                .images
+                .iter()
+                .map(|o| o.image.extent.width as u64 * o.image.extent.height as u64 * 4)
+                .sum(),
+        }
+    }
+
+    /// How long after the last frame [`Renderer::trim`] frees every pooled
+    /// offscreen image: windows call it from a timer this long after their
+    /// last frame, so the memory of layers and blurs comes back while the
+    /// process is idle.
+    pub const IDLE_TRIM_AFTER: Duration = OFFSCREEN_KEEP_TIME;
+
+    /// Frees pooled offscreen images unused for 30 frames or for a second
+    /// ([`Renderer::IDLE_TRIM_AFTER`]), the least recently used ones beyond
+    /// a byte budget (256 MiB), atlas pages unused for 600 frames, and
+    /// dropped textures the GPU is done with. Every frame does this too;
+    /// call it when no frames are drawn for a while.
     pub fn trim(&mut self) {
         let completed = self.timeline.value().unwrap_or(0);
         self.registry.collect_dropped();
+        self.trim_pools(completed, Instant::now());
+        self.registry.destroy_completed(&self.gpu, completed);
+        // Mapped memory the allocator keeps for the next staging buffer
+        // goes back too (the renderer is idle).
+        self.gpu.ctx.trim_memory();
+    }
+
+    /// Frees every pooled offscreen image the GPU is done with, however
+    /// recently it was used (a window's surface went away). Frames that
+    /// need layers or blurs again allocate new images.
+    pub fn release_offscreen(&mut self) {
+        let completed = self.timeline.value().unwrap_or(0);
+        self.offscreen.release_idle(&self.gpu, completed);
+    }
+
+    /// The offscreen and atlas part of [`Renderer::trim`], run between
+    /// frames (atlas pages go to the retired textures).
+    pub(crate) fn trim_pools(&mut self, completed: u64, now: Instant) {
         self.offscreen.trim(
             &self.gpu,
-            self.serial.saturating_sub(OFFSCREEN_KEEP_FRAMES),
-            completed,
+            &TrimPolicy {
+                completed,
+                serial: self.serial,
+                now,
+                keep_frames: OFFSCREEN_KEEP_FRAMES,
+                keep_time: OFFSCREEN_KEEP_TIME,
+                budget: OFFSCREEN_BUDGET,
+                recent_frames: OFFSCREEN_RECENT_FRAMES,
+            },
         );
         let before = self.serial.saturating_sub(ATLAS_KEEP_FRAMES);
-        for texture in self.atlas.remove_pages(|page| page.last_used < before) {
-            self.registry.retire(texture);
+        if self.atlas.pages.iter().any(|page| page.last_used < before) {
+            for texture in self.atlas.remove_pages(|page| page.last_used < before) {
+                self.registry.retire(texture);
+            }
         }
-        self.registry.destroy_completed(&self.gpu, completed);
     }
 }
 

@@ -55,13 +55,16 @@ The crate's manifest is final for batch 2 (dependencies: every layer-B
 crate, `hypertk-a11y`, `hypertk-anim`, `hypertk-image`, `hypertk-dconf`,
 `hypertk-gvariant`, `hypertk-wayland-client`, `hypertk-protocols`,
 `hyperwm-utils`, `log`, `rustix`, `serde_json`, `unicode-segmentation`;
-dev: `hyperwm-wayland-server`). A missing dependency is reported, not
-added. `#![forbid(unsafe_code)]` holds for the whole crate.
+dev: `hyperwm-wayland-server`; since fleet 5 also `hypertk-luaconf` and
+`hypertk-luaedit`, with `hypertk-dconf` optional behind the default
+feature `dconf`, section 11). A missing dependency is reported, not
+added. `#![deny(unsafe_code)]` holds for the whole crate, with one exception allowed in `gpu.rs`: adopting the
+compositor's Vulkan device (`unsafe Context::adopt`, docs/EMBEDDED.md section 3.4; it was `forbid` before fleet 4).
 
 Other batch-2 crates with their own contracts: `hypertk-anim`
 (`docs/api/hypertk-anim.md`, agent `anim`), `hypertk-a11y`
 (`docs/api/hypertk-a11y.md`, agent `a11y`), and the services half's
-`hypertk-image`, `hypertk-color`, `hypertk-svc-hyprland`,
+`hypertk-image`, `hypertk-color`, `hypertk-svc-hyperwm`,
 `hypertk-svc-desktop` (their own documents). This crate uses exactly the
 items fixed in `crates/image/src/lib.rs` (`Pixmap`, `ImageSource`,
 `LoadRequest`, `ImageError`, `decode`, `IconTheme`, `ImageLoader`,
@@ -76,7 +79,7 @@ items fixed in `crates/image/src/lib.rs` (`Pixmap`, `ImageSource`,
              │                           └─ draw: on_frame ─▶ ItemTreeHost::frame (A) ─▶ a11y sync (B) ─▶ render, present (C)
              │                                                   │
              ├─ clipboard (hypertk-input, D)                     ├─ FrameClock::tick (A): Behaviors, animations
-             ├─ screens (C), dconf (C) ◀── Setting (A)           ├─ settle (A)
+             ├─ screens (C), settings (C) ◀── Setting (A)        ├─ settle (A)
              └─ fonts, image loader ──▶ elements::set_font_db,   └─ sync: Item scene nodes, ItemContent::sync (A, D)
                                           set_image_loader (A)
 ```
@@ -198,7 +201,9 @@ cases print "skipped" without fonts):
   while running (bounded runs of the loop).
 - settings: a `Setting<bool>` against a private D-Bus with
   `hypertk-dconf-service` (as `crates/dconf/tests` start it; "skipped"
-  without `dbus-daemon`): read, external change, write.
+  without `dbus-daemon`): read, external change, write
+  (`tests/tk_items_settings.rs`); the luaconf backend in
+  `tests/tk_settings_lua.rs` (section 11).
 
 **As built (tk-items).** Where the implementation adds to or settles
 what the stubs left open (all additive; no stub signature changed):
@@ -206,7 +211,8 @@ what the stubs left open (all additive; no stub signature changed):
 - Public additions: `Setting::with_watcher(settings, key, watch)` (the
   change source from the caller: programs and tests without an `App`;
   `Setting::new` uses `App::watch_dconf` and, without an `App`, logs that
-  external changes are not followed); `elements::fonts_changed()` (text
+  external changes are not followed; both are the dconf backend's
+  constructors since fleet 5, section 11); `elements::fonts_changed()` (text
   lays out again after fonts were added to the database);
   `RectangleData::effective_radii()`; `VecModel::key(index)`;
   `Instantiator: Clone` (the last handle disposes the objects).
@@ -429,11 +435,11 @@ merge.
   one, `run_cli` exit codes (2 for usage).
 - `Window::new_headless` and `headless_frame` themselves (frame requests,
   clock ticks).
-- rig tests (`#[ignore]`, `HYPERTK_RIG_HYPRLAND=... cargo xtask rig run --
+- rig tests (`#[ignore]`, `HYPERTK_RIG_HYPERWM=... cargo xtask rig run --
   cargo test -p hypertk -- --ignored`): a layer window with a rectangle
   and a text drawn (screenshot pixels), a popup of it, a session lock with
   a lock window on each of the rig's outputs then unlock, the screens list
-  equals `hyprctl monitors -j` (names, logical sizes, scales).
+  equals `hyperctl monitors -j` (names, logical sizes, scales).
 
 Batch 1's `tests.rs` and `tests/rig_layer_window.rs` stay green.
 
@@ -468,7 +474,7 @@ differs from its letter:
 - Batch 1's `LayerWindow::on_closed` handlers run only when the
   compositor closes the layer surface (batch 1's meaning); `Window::closed`
   is emitted for both. `LayerProps::exclusive_edge` set to `None` sends
-  edge 0 (no edge; Hyprland accepts it).
+  edge 0 (no edge; HyperWM accepts it).
 - `Window::remap` (a popup's reposition on `xdg_wm_base` below v3:
   destroy and re-create) sets the window inactive, as hiding it does (no
   `wl_keyboard.leave` comes for a destroyed surface; batch-3 fix), through
@@ -644,6 +650,15 @@ No group calls a private item of another group that is not in this table.
 4. `WindowAccessibility::sync(window)` (B) when present.
 5. Damage, acquire, render, present as batch 1; `more = animating ||
    scene.has_damage() || request_frame was called during 2–4`.
+6. After a successful render, the app's renderer trim timer is restarted
+   (`AppInner::schedule_renderer_trim`): `Renderer::IDLE_TRIM_AFTER` plus
+   100 ms after the last frame of any window it calls `Renderer::trim`,
+   which frees the pooled offscreen images (layers, shadows, blur levels)
+   the last frames kept. Frames trim the pool themselves; the timer covers
+   an idle shell, whose frame serial stops. When a window's surface is
+   destroyed (unmap, hide, close, remap), `Renderer::release_offscreen`
+   frees every pooled image the GPU is done with and the timer is restarted
+   for the rest (docs/API.md section 7, Offscreen pool).
 
 `Window::tree_changed` (called by A when an item becomes dirty): if the
 host is `in_frame()` (between step 3's start and the end of its sync), do
@@ -723,3 +738,359 @@ the port follows this document where they differ:
 | `Text.font.*` | separate props (`font_families`, `font_size`, `font_weight`, `font_italic`, `font_variations`) |
 | `Accessible.*` | `item.accessible()` props and signals |
 | `SystemClock`, `TextMetrics`, `RowLayout`, `Shape`/`ShapePath`/`PathAngleArc`, `FontLoader`, `ScriptModel`, `ColorAnimation` easing in HSV | not in batch 2 (`FontLoader`: `app.fonts().borrow_mut().add_dir(..)`; `ScriptModel`: `model_from_prop`; `RowLayout`: `Row`; the others are later batches) |
+
+## 11. Settings backends (fleet 5)
+
+The settings of HyperDE moved from dconf to Lua files (the files, the layers and
+their priority, where `00-` beats `99-`, are HyperWM's `docs/CONFIG.md`; HyperTK's crates are `hypertk-luaconf` and
+`hypertk-luaedit`, whose frozen contracts are `docs/api/hypertk-luaconf.md`
+and `docs/api/hypertk-luaedit.md`). `Setting<T>` is generic over a backend;
+the luaconf backend reads a program's Lua settings, the dconf backend stays
+for what lives in dconf. Module `crate::settings` (files
+`src/settings.rs`, `src/settings/{lua,writer,dconf}.rs`); its module
+documentation is the specification.
+
+### 11.1 Features
+
+`default = ["dconf"]`. Feature `dconf` adds `hypertk::dconf` (the
+re-export of `hypertk-dconf`), `App::dconf`, `App::watch_dconf`,
+`App::settings`, `settings::DconfKey`, `Setting::new`,
+`Setting::with_watcher` and `SettingError::Dconf`. Without it the crate
+builds without `hypertk-dconf` (`cargo check -p hypertk
+--no-default-features`). `hypertk::luaconf` and `hypertk::luaedit`
+re-export the two Lua crates.
+
+### 11.2 `Setting<T>` and its backend
+
+```rust
+pub trait SettingBackend {                 // main thread, object-safe, one key
+    fn key_name(&self) -> String;
+    fn get(&self) -> Result<Variant, SettingError>;   // typed by the key
+    fn set(&self, value: &Variant) -> Result<(), SettingError>;
+    fn reset(&self) -> Result<(), SettingError>;
+    fn writability(&self) -> Writability;
+    fn provenance(&self) -> Provenance;
+    fn watch(&self, on_change: Rc<dyn Fn()>) -> Subscription;
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Writability { Writable, Locked(String) }
+impl Writability {
+    pub fn is_writable(&self) -> bool;
+    pub fn reason(&self) -> Option<&str>;
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Provenance {
+    Builtin,
+    File { path: PathBuf, line: Option<u32>, layer: hypertk_luaconf::plan::LayerKind },
+    StateFile { path: PathBuf },
+    Dconf,
+}
+
+#[derive(Debug)]
+pub enum SettingError {
+    UnknownKey(String),
+    Type(String),
+    Locked { key: String, reason: String },
+    Conflict { file: String },     // "<file> changed on disk; your change was not saved"
+    Write(String),
+    Unavailable(String),
+    #[cfg(feature = "dconf")] Dconf(hypertk_dconf::SettingsError),
+}
+// Display, std::error::Error; From<hypertk_dconf::SettingsError> (dconf).
+
+pub fn coerce_variant(variant: &Variant, ty: &VariantType) -> Option<Variant>;
+
+impl<T: ToVariant + FromVariant + Clone + PartialEq + 'static> Setting<T> {
+    pub fn with_backend(backend: Rc<dyn SettingBackend>) -> Result<Setting<T>, SettingError>;
+    pub fn lua(source: &LuaSettings, key: &KeyPath) -> Result<Setting<T>, SettingError>;
+    pub fn lua_dotted(source: &LuaSettings, key: &str) -> Result<Setting<T>, SettingError>;
+    #[cfg(feature = "dconf")]
+    pub fn new(settings: Rc<hypertk_dconf::Settings>, key: &str) -> Result<Setting<T>, SettingsError>;
+    #[cfg(feature = "dconf")]
+    pub fn with_watcher(settings: Rc<hypertk_dconf::Settings>, key: &str,
+        watch: impl FnOnce(&str, Rc<dyn Fn(&Change)>) -> Subscription) -> Result<Setting<T>, SettingsError>;
+    pub fn prop(&self) -> &Prop<T>;
+    pub fn get(&self) -> T;
+    pub fn set(&self, value: T);
+    pub fn reset(&self) -> Result<(), SettingError>;   // was SettingsError before fleet 5
+    pub fn is_writable(&self) -> bool;
+    pub fn writability(&self) -> Writability;
+    pub fn provenance(&self) -> Provenance;
+    pub fn backend(&self) -> &Rc<dyn SettingBackend>;
+}
+```
+
+- Behaviour as before fleet 5, for every backend: creation reads the key
+  (an unknown key or a value that does not convert to `T` is an error);
+  a notification from `watch` re-reads it and sets the prop without
+  writing back; every other change of the prop writes it, and a refused
+  write (type, range, a locked key) logs a warning and puts the prop back.
+- Conversion: `T::from_variant` first, then `coerce_variant` to
+  `T::static_type()`: integers convert to every integer type and to
+  doubles when the value fits, through arrays, dictionaries, tuples,
+  maybes and boxes (a catalogue `Int` key, GVariant `i`, backs a
+  `Setting<u32>`). Writes go through the backend's own conversion (luaconf:
+  `Value::from_variant` with the key's type, which accepts any integer type
+  that fits).
+- The dconf constructors keep their signatures (`hyper-shell` compiles
+  unchanged); `DconfKey::new(settings: Rc<Settings>, key: &str) ->
+  Result<DconfKey, SettingsError>` is the dconf backend for
+  `with_backend`.
+
+### 11.3 `LuaSettings`
+
+```rust
+#[derive(Clone)]
+pub struct LuaSettingsOptions {
+    pub api: hypertk_luaconf::data::DataApi,
+    pub locations: hypertk_luaconf::paths::Locations,
+    pub main_override: Option<PathBuf>,
+    pub limits: hypertk_luaconf::lua::Limits,     // Limits::DATA
+    pub debounce: hypertk_luaconf::watch::Debounce, // 150 ms, 1 s
+}
+impl LuaSettingsOptions { pub fn new(api: DataApi, locations: Locations) -> LuaSettingsOptions; }
+
+pub fn main_override_from_env(program: Program) -> Option<PathBuf>;     // $HYPER_SHELL_CONFIG
+pub fn main_override_from_vars(program: Program, get: &dyn Fn(&str) -> Option<OsString>) -> Option<PathBuf>;
+
+#[derive(Clone)]  // !Send
+pub struct LuaSettings { /* Rc */ }
+impl LuaSettings {
+    pub fn new(options: LuaSettingsOptions) -> LuaSettings;
+    pub fn attach(&self, event_loop: &hypertk_core::EventLoop) -> io::Result<()>;
+    pub fn is_attached(&self) -> bool;
+    pub fn program(&self) -> Program;
+    pub fn locations(&self) -> &Locations;
+    pub fn catalogue(&self) -> &Arc<Catalogue>;
+    pub fn writer(&self) -> &DataFileWriter;
+    pub fn snapshot(&self) -> Arc<Snapshot>;
+    pub fn state_path(&self) -> Option<PathBuf>;
+    pub fn state_error(&self) -> Option<ConfigError>;
+    pub fn get(&self, key: &KeyPath) -> Result<Value, SettingError>;
+    pub fn get_variant(&self, key: &KeyPath) -> Result<Variant, SettingError>;
+    pub fn set(&self, key: &KeyPath, value: Value) -> Result<(), SettingError>;
+    pub fn set_variant(&self, key: &KeyPath, value: &Variant) -> Result<(), SettingError>;
+    pub fn reset(&self, key: &KeyPath) -> Result<(), SettingError>;
+    pub fn writability(&self, key: &KeyPath) -> Writability;
+    pub fn provenance(&self, key: &KeyPath) -> Provenance;
+    pub fn watch(&self, key: &KeyPath, handler: impl Fn() + 'static) -> Subscription;
+    pub fn watch_generation(&self, handler: impl Fn(&Snapshot) + 'static) -> Subscription;
+    pub fn watch_external_changes(&self, handler: impl Fn(&[PathBuf]) + 'static) -> Subscription;
+    pub fn reload(&self);
+    pub fn reload_state(&self);
+}
+
+pub struct LuaKey { /* LuaSettings + KeyPath */ }   // SettingBackend
+impl LuaKey {
+    pub fn new(source: &LuaSettings, key: &KeyPath) -> Result<LuaKey, SettingError>;
+    pub fn key(&self) -> &KeyPath;
+    pub fn source(&self) -> &LuaSettings;
+}
+
+impl App {
+    pub fn lua_settings(&self, api: DataApi) -> Result<LuaSettings, Error>;
+    pub fn lua_settings_with(&self, options: LuaSettingsOptions) -> Result<LuaSettings, Error>;
+}
+```
+
+- One source per program: `new` evaluates the program's files with
+  `data::evaluate` (the plan built from the locations and the override)
+  and loads `$STATE/<file stem>-state.lua` (`StateFile`) when the
+  catalogue has `Storage::State` keys; a corrupt state file is renamed by
+  `StateFile::load` and reported by `state_error`.
+- `get` gives a setting's effective value (falling back to the built-in,
+  map positions included) or a state key's value; `get_variant` converts
+  with the key's `ValueType`.
+- `attach` creates the luaconf `Watcher` over `Plan::watch_set` of the
+  generation's required paths plus the state file, and registers it with
+  `watch::attach`. A trigger reloads the state file when it names it,
+  re-evaluates (with the previous snapshot) when it names anything else,
+  updates the watch set, and notifies the watchers of the changed keys
+  (`Snapshot::changed`, a diff of the state values) in one `batch`, then
+  `watch_generation`'s handlers (also for a generation that changed no
+  value: the GTK bridge pushes after each generation). A trigger that is
+  not only the source's own writes goes to `watch_external_changes` first.
+- `set` and `reset`: a state key through `StateFile::update` under the
+  `SettingsLock` (writable in safe mode too: state is not a setting); a
+  setting through `writer()` (section 11.4); both mark their writes in the
+  watcher and apply before returning (the writer's checking generation, or
+  the state diff), so the
+  watcher's echo is no external change. `writability` and `provenance`
+  answer per key (a state key is `Writable`; its provenance is
+  `StateFile` when the file holds it).
+- `App::lua_settings` returns the program's existing source, or makes one
+  with `Locations::from_env` and `main_override_from_env` and attaches it to
+  the app's event loop (an attach failure is logged; values still load).
+  `lua_settings_with` takes explicit options (safe mode from a command-line
+  flag through `Locations::with_safe_mode`, tests). Both work with the
+  client and the embedded backend.
+
+### 11.4 `settings::writer::DataFileWriter`
+
+```rust
+pub const SAFE_MODE_REASON: &str = "safe mode: the settings files are not loaded or changed";
+pub fn key_rules_for(key: &KeyPath) -> hypertk_luaedit::KeyRules;
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum WriteOutcome {
+    Unchanged,
+    Replaced { file: PathBuf, line: u32 },
+    Inserted { file: PathBuf },
+    Removed { file: PathBuf, line: u32 },
+}
+
+#[derive(Clone)]
+pub struct DataFileWriter { /* DataApi, Locations, override, Limits */ }
+impl DataFileWriter {
+    pub fn new(api: DataApi, locations: Locations, main_override: Option<PathBuf>) -> DataFileWriter;
+    pub fn with_limits(self, limits: Limits) -> DataFileWriter;
+    pub fn api(&self) -> &DataApi;
+    pub fn locations(&self) -> &Locations;
+    pub fn main_override(&self) -> Option<&Path>;
+    pub fn limits(&self) -> &Limits;
+    pub fn plan(&self) -> Plan;
+    pub fn main_file(&self) -> PathBuf;
+    pub fn callee(&self) -> String;                       // "<global>.config"
+    pub fn evaluate(&self, previous: Option<&Snapshot>) -> Snapshot;
+    pub fn display_path(&self, path: &Path) -> String;     // relative to $CFG when inside
+    pub fn writability(&self, snapshot: &Snapshot, key: &KeyPath) -> Writability;
+    pub fn reset_value(&self, snapshot: &Snapshot, key: &KeyPath) -> Option<Value>;
+    pub fn set(&self, snapshot: &Snapshot, key: &KeyPath, value: &Value,
+               mark: &mut dyn FnMut(&Path, ContentHash)) -> Result<WriteOutcome, SettingError>;
+    pub fn reset(&self, snapshot: &Snapshot, key: &KeyPath,
+                 mark: &mut dyn FnMut(&Path, ContentHash)) -> Result<WriteOutcome, SettingError>;
+}
+```
+
+The write model for data files (`hyper-shell.lua`,
+`hyperde.lua`); the settings app reuses it with its own snapshots and its
+own watcher's `mark_own_write` as `mark`, and adds HyperWM's rows (IPC
+reports) and lists itself.
+
+- Resolution: the winner is `Snapshot::resolved(key)`. The app writes only
+  the user's main file; the user's modules rank above it. A winner in the
+  main file itself (not a module, not a helper it requires) is edited where
+  it is: hypertk-luaedit's `find_setting` at the origin's line with callee
+  `<global>.config`, `key_rules_for(key)` and a `LeafOracle` over
+  `Catalogue::is_leaf`. A literal is replaced (`replace_value` with
+  `Value::to_literal`); anything else (`Computed`, `Ambiguous`,
+  `NoStatement`, `NotInStatement`) is `Locked("Set by code in
+  <file>:<line>")`, the file relative to `$CFG`. A winner of kind `Module`,
+  or in a helper file, with a literal value is
+  `Locked("Set in <file>")` (relative to `$CFG`), because writing the main
+  file would not change the effective value; when it is computed by code,
+  the "Set by code in" reason applies.
+- Locks (`SettingError::Locked` from `set`/`reset`, `Writability::Locked`
+  from `writability`): safe mode (`SAFE_MODE_REASON`); a state key; a
+  secret key ("secret values are never written to settings files"); a
+  winner outside the user's layer, in a file that cannot be read, parsed
+  (`ParseError`, non-UTF-8) or written (`access(W_OK)`, for a new main file
+  its directory), or whose file is `ReusedLastGood` ("<file> failed to load
+  (<error>); its last good settings are kept until it is fixed"); a runtime
+  winner; an insertion while the main file failed to load.
+- Inserts: a winner of kind `Builtin`, `Defaults` or `ModeDefaults` (or
+  none) gets the value inserted into the main file (`insert_setting`; a
+  missing main file is created); a value equal to the current one is
+  `Unchanged`, so built-ins are never pinned.
+- No pinning: when the winner is in the main file and the new value equals
+  the next item of the chain below it (or the built-in when the chain is
+  empty), the field is removed instead (`Removed`). Reset removes the main
+  file's literal field (`remove_field`, with a comment on its line); a
+  reset of a value whose winner is elsewhere in the user's files is locked,
+  and of a value that no user file sets is `Unchanged`. `reset_value` tells what a
+  reset gives.
+- Refusals (locks, invalid values) and writes that change nothing are
+  answered from the snapshot, without the lock. Every other write:
+  `SettingsLock::acquire` (2 s) first, then the file read with
+  `read_for_edit`, one edit, `Document::apply` and
+  `hypertk_luaedit::verify`, `write_atomic`, `mark(path, hash)`; the lock
+  is held until the result is checked. A `WriteError::Conflict` (an editor
+  saved the file in between; editors ignore the lock) re-evaluates and
+  resolves once more: when the key still has the value of the
+  caller's snapshot the change is applied to the new content, when it
+  already has the new value the result is `Unchanged`, otherwise, and on a
+  second conflict, the result is `SettingError::Conflict` and the editor's
+  content stays. After the write the files are evaluated again: when the
+  key does not have the expected value (the edit made the file fail, or
+  another spelling wins), the old content is written back (a created file
+  is removed) and the result is `SettingError::Write`. `LuaSettings`
+  installs that checking evaluation as its next generation (one
+  evaluation per write; the watcher's echo still reloads).
+- A winner's file counts as the user's when its path, or its real path,
+  lies under `$CFG` (a helper's origin is its real path, and `$CFG` may be
+  a symlink); `display_path` shortens both forms.
+- `with_before_write(hook)` (hidden from the docs) is test support: the
+  hook runs with the path right before `write_atomic`, so that a test can
+  change the file there like an editor and provoke a conflict.
+- Key rules: data files take a map key (a segment at a catalogue `*`
+  position) whole, but `KeyRules` with dotted keys split every string key.
+  `key_rules_for` therefore gives `separators: [':'], dotted_string_keys:
+  true` for ordinary keys and no splitting for a key with `.` or `:` inside
+  a segment (`notifications.apps["org.example.App"].enable`): such keys are
+  found and written in their nested spelling, and other spellings lock as
+  "set by code".
+
+### 11.5 Tests
+
+`tests/tk_settings_lua.rs` (temporary directories under
+`CARGO_TARGET_TMPDIR`, `Locations::from_vars`, a small catalogue of the
+shell's program): the effective value through defaults, two modules and
+main with provenance (the modules above the main file); an edit, a new
+module and its removal reaching the prop through the watcher (bounded loop);
+a value a module sets locked as "Set in <file>" (also for a reset), writes to
+the main file's own literal, insertion into main (comments kept), removal
+instead of pinning against the defaults' value and the built-in, re-insertion,
+the computed lock with file and line (also for a reset), no external change
+for the source's own writes, reset; a value set in a helper locked, a later
+main statement written, under a symlinked `$CFG`; the writer's outcomes and
+marks; a conflicting editor change (in the main file) resolved once (another
+key changed), refused (the key changed: the conflict message, the editor's
+content kept), `Unchanged` (the editor saved the new value) and a second
+conflict refused; locks for a secret, a read-only main file, a read-only
+module ("Set in") and a file kept at its last good settings; a map
+key with dots; a state key in the state file, a second writer's change
+arriving, reset; safe mode read-only, without even taking the lock. Unit
+tests: `coerce_variant`, the
+state file name, the shell's override variable. `tests/tk_items_settings.rs`
+(the dconf backend) runs with feature `dconf`.
+
+## 12. `shape`: the one corner radius
+
+`hypertk::shape` (`crates/hypertk/src/shape.rs`, also `hypertk::Shape`) is
+HyperTK's theme value for corners. HyperWM's `decoration:rounding` (logical
+pixels) is the one radius every rounded element of an application takes, so
+that the windows and the application look alike. The whole shape scale (extra
+small to full) collapses to one rule:
+
+> radius = min(rounding, half the element's shorter side)
+
+- `radius(rounding, own, shorter_side)`, `pill(rounding, height)` (the same
+  rule at the height: a fully round end when the rounding is large) and
+  `group_inner(rounding, dp, shorter_side)`: the corners where two rows of a
+  group meet are a quarter of the rounding (16 gives 4, 24 gives 6, 0 is
+  square), capped like every radius; the one function that decides them, so
+  changing the inner rule is a change in one place. While the rounding is
+  unknown (`UNKNOWN`, -1: no compositor or no answer; also NaN or negative)
+  `radius` returns `own` (the designed radius), `pill` half the height and
+  `group_inner` 4 dp.
+- `Shape` holds the value reactively (`Prop<f64>`, cloning shares it):
+  `set_rounding`, `set(Option<f64>)`, `follow(source)` (bind to another
+  value, as an application follows its compositor service), and the tracked
+  `radius`, `pill`, `group_inner`, `is_known`. The binding helpers
+  `bind_radius`, `bind_pill`, `bind_group_inner`, `bind_rectangle` and
+  `bind_pill_rectangle` bind a `Prop<f32>` radius (or a `Rectangle`'s, with its
+  own size as the sides), so a mounted element changes when the value does.
+- Circles are not rounded rectangles and do not use it: an element that is
+  intentionally a circle (round icon and close buttons, radio buttons, avatars)
+  sets its radius to half its side.
+- Where the value comes from: an application connects `hypertk-svc-hyperwm`
+  and calls `Hyperwm::follow_rounding(|rounding| shape.set(rounding))` (read
+  at start, followed through `configreloaded`; without HyperWM the shape stays
+  unknown and elements keep their designed radii). The toolkit itself has no
+  controls: the applications' control sets (hyper-settings' `Parts`,
+  hyper-dialog, the shell's `ScreenProfile`) bind their shapes to a `Shape`.
+- Tests: `shape::tests` (unknown keeps the designed radius, 0 is square, a large
+  value caps at half the shorter side, the quarter rule at 0, 16 and 24, a
+  change of the value updates bound rectangles).

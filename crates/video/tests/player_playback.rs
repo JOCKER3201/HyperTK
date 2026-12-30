@@ -36,7 +36,7 @@ use hypertk_video::player::{
     PlayerOptions, PlayerState, VideoContext, choose_path,
 };
 use hypertk_video::{Codec, TimeBase};
-use hypertk_vk::{Context, ContextOptions, vk};
+use hyperwm_vulkan::{Context, ContextOptions, vk};
 use player_support::Results;
 use support::{Container, Encoder, Hdr, Spec};
 

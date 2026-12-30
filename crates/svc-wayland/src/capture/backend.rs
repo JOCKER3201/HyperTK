@@ -1,12 +1,12 @@
 //! HyperTK, no upstream counterpart: the three capture protocols behind one
 //! interface, written from ext-image-copy-capture-v1 with
-//! ext-image-capture-source-v1, hyprland-toplevel-export-v1 (version 2) and
+//! ext-image-capture-source-v1, hyperwm-toplevel-export-v1 (version 2) and
 //! wlr-screencopy-unstable-v1 (version 3).
 //!
 //! A [`Session`] captures one source. The driver (a live capture or a
 //! screenshot) asks for a frame's constraints with [`Session::begin_frame`]
 //! (ext-image-copy-capture knows them from the session's `done`;
-//! hyprland-toplevel-export and wlr-screencopy create a frame object per
+//! hyperwm-toplevel-export and wlr-screencopy create a frame object per
 //! frame and announce them with `buffer_done`), then hands a buffer to
 //! [`Session::capture`]. The session reports through its handler, which is
 //! never called while one of its own borrows is held.
@@ -17,7 +17,7 @@ use std::rc::{Rc, Weak};
 use hypertk_core::geom::IRect;
 use hypertk_protocols::{
     ext_foreign_toplevel_list_v1 as ext_list, ext_image_capture_source_v1 as ext_source,
-    ext_image_copy_capture_v1 as ext_copy, hyprland_toplevel_export_v1 as hypr, wayland,
+    ext_image_copy_capture_v1 as ext_copy, hyperwm_toplevel_export_v1 as export, wayland,
     wlr_foreign_toplevel_management_unstable_v1 as wlr_toplevel, wlr_screencopy_unstable_v1 as wlr,
 };
 use hypertk_scene::BufferTransform;
@@ -33,10 +33,10 @@ pub(crate) enum Target {
     ExtToplevel(Proxy),
     /// ext-image-copy-capture of a `wl_output`.
     ExtOutput(Proxy),
-    /// hyprland-toplevel-export by wlr foreign toplevel handle.
-    HyprlandHandle(Proxy),
-    /// hyprland-toplevel-export by Hyprland window address.
-    HyprlandAddress(u32),
+    /// hyperwm-toplevel-export by wlr foreign toplevel handle.
+    ExportHandle(Proxy),
+    /// hyperwm-toplevel-export by HyperWM window address.
+    ExportAddress(u32),
     /// wlr-screencopy of a whole `wl_output`.
     WlrOutput(Proxy),
     /// wlr-screencopy of a region of a `wl_output` (logical coordinates).
@@ -48,8 +48,8 @@ impl Target {
     pub(crate) fn backend(&self) -> CaptureBackend {
         match self {
             Target::ExtToplevel(_) | Target::ExtOutput(_) => CaptureBackend::ExtImageCopyCapture,
-            Target::HyprlandHandle(_) | Target::HyprlandAddress(_) => {
-                CaptureBackend::HyprlandToplevelExport
+            Target::ExportHandle(_) | Target::ExportAddress(_) => {
+                CaptureBackend::HyperwmToplevelExport
             }
             Target::WlrOutput(_) | Target::WlrRegion(..) => CaptureBackend::WlrScreencopy,
         }
@@ -66,7 +66,7 @@ pub(crate) struct Constraints {
     /// `wl_shm` format codes (0 and 1 for ARGB8888 and XRGB8888, else the
     /// fourcc), in the compositor's order.
     pub shm_formats: Vec<u32>,
-    /// The row stride hyprland-toplevel-export and wlr-screencopy ask for.
+    /// The row stride hyperwm-toplevel-export and wlr-screencopy ask for.
     pub shm_stride: Option<u32>,
     /// dmabuf fourccs with their modifiers (empty: the protocol names
     /// none).
@@ -78,7 +78,7 @@ pub(crate) struct Constraints {
 /// Why a frame failed.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Failure {
-    /// ext `unknown`; hyprland-toplevel-export and wlr-screencopy `failed`.
+    /// ext `unknown`; hyperwm-toplevel-export and wlr-screencopy `failed`.
     Unknown,
     /// ext `buffer_constraints`.
     BufferConstraints,
@@ -103,7 +103,7 @@ pub(crate) enum Event {
 enum Frame {
     None,
     Ext(Sp<ext_copy::CcExtImageCopyCaptureFrameV1>),
-    Hyprland(Sp<hypr::CcHyprlandToplevelExportFrameV1>),
+    Export(ExportFrame),
     Wlr(Sp<wlr::CcZwlrScreencopyFrameV1>),
 }
 
@@ -112,8 +112,59 @@ impl Frame {
         match std::mem::replace(self, Frame::None) {
             Frame::None => {}
             Frame::Ext(frame) => frame.send_destroy(),
-            Frame::Hyprland(frame) => frame.send_destroy(),
+            Frame::Export(frame) => frame.release(),
             Frame::Wlr(frame) => frame.send_destroy(),
+        }
+    }
+}
+
+/// A hyperwm-toplevel-export frame object and whether the compositor made
+/// it.
+///
+/// A compositor that makes no frame object when `capture_toplevel` names a
+/// window it no longer has (a window that closed after the client last
+/// heard of it, e.g. while the overview captures it live) sends nothing,
+/// and the id stays unknown to it, so any later request on the frame
+/// (`destroy`, when the capture stops) would be the fatal protocol error
+/// `invalid object <id>`. HyperWM is not such a compositor: for an unknown
+/// handle it creates the frame without a session and answers `failed`
+/// (`crates/compositor/src/protocols/toplevel_export.rs`), so against
+/// HyperWM the probe below is a safety net it does not need. It is kept
+/// because the failure it guards against ends the whole connection, it
+/// costs one round trip per frame, and the fake of `tests/capture_gpu.rs`
+/// (`hyperwm_export_of_a_gone_window`) covers it. Every frame HyperWM does
+/// make sends `buffer`/`buffer_done` or `failed` while it handles
+/// `capture_toplevel`, so the `wl_display.sync` sent right after that
+/// request tells ([`probe_export_frame`]): an event of the frame before
+/// the callback's `done` means the frame exists. A frame without one is
+/// forgotten on the client side only (the compositor sends no `delete_id`
+/// for it, so its id is never reused) and the window counts as gone.
+struct ExportFrame {
+    frame: Sp<export::CcHyperwmToplevelExportFrameV1>,
+    probe: Rc<FrameProbe>,
+}
+
+/// What is known of a [`ExportFrame`]'s existence.
+#[derive(Default)]
+struct FrameProbe {
+    /// An event of the frame arrived: the compositor made it.
+    confirmed: Cell<bool>,
+    /// The `wl_display.sync` sent after `capture_toplevel` was answered.
+    answered: Cell<bool>,
+    /// The session let go of the frame before the answer: the answer
+    /// destroys it (or forgets it).
+    released: Cell<bool>,
+}
+
+impl ExportFrame {
+    /// Destroys the frame object once it is known to exist: now when an
+    /// event of it arrived, when the probe is answered while it is pending,
+    /// never when the compositor did not make it.
+    fn release(self) {
+        if self.probe.confirmed.get() {
+            self.frame.send_destroy();
+        } else if !self.probe.answered.get() {
+            self.probe.released.set(true);
         }
     }
 }
@@ -198,9 +249,9 @@ impl Session {
                 let session = start_ext(capture, source, paint_cursor)?;
                 (Some(session.0), Some(session.1))
             }
-            Target::HyprlandHandle(_) | Target::HyprlandAddress(_) => {
-                if capture.hyprland.is_none() {
-                    return Err(missing("hyprland_toplevel_export_manager_v1"));
+            Target::ExportHandle(_) | Target::ExportAddress(_) => {
+                if capture.toplevel_export.is_none() {
+                    return Err(missing("hyperwm_toplevel_export_manager_v1"));
                 }
                 (None, None)
             }
@@ -246,14 +297,14 @@ impl Session {
         let overlay = i32::from(inner.paint_cursor);
         match &inner.target {
             Target::ExtToplevel(_) | Target::ExtOutput(_) => Ok(inner.constraints.borrow().clone()),
-            Target::HyprlandHandle(handle) => {
-                let manager = inner.capture.hyprland.as_ref().ok_or(Error::Gone)?;
+            Target::ExportHandle(handle) => {
+                let manager = inner.capture.toplevel_export.as_ref().ok_or(Error::Gone)?;
                 if handle.is_destroyed() {
                     return Err(Error::Gone);
                 }
                 if manager.version() < 2 {
                     return Err(Error::Unsupported(
-                        "hyprland_toplevel_export_manager_v1 version 2 is needed to capture by handle"
+                        "hyperwm_toplevel_export_manager_v1 version 2 is needed to capture by handle"
                             .into(),
                     ));
                 }
@@ -263,15 +314,15 @@ impl Session {
                     manager.send_capture_toplevel_with_wlr_toplevel_handle(overlay, &wrapper);
                 forget(wrapper.proxy());
                 let proxy = proxy.ok_or(Error::Gone)?;
-                install_hyprland_frame(inner, proxy);
+                install_export_frame(inner, proxy);
                 Ok(None)
             }
-            Target::HyprlandAddress(address) => {
-                let manager = inner.capture.hyprland.as_ref().ok_or(Error::Gone)?;
+            Target::ExportAddress(address) => {
+                let manager = inner.capture.toplevel_export.as_ref().ok_or(Error::Gone)?;
                 let proxy = manager
                     .send_capture_toplevel(overlay, *address)
                     .ok_or(Error::Gone)?;
-                install_hyprland_frame(inner, proxy);
+                install_export_frame(inner, proxy);
                 Ok(None)
             }
             Target::WlrOutput(output) | Target::WlrRegion(output, _) => {
@@ -313,12 +364,10 @@ impl Session {
                 frame.send_damage_buffer(0, 0, width as i32, height as i32);
                 frame.send_capture();
             }
-            Target::HyprlandHandle(_) | Target::HyprlandAddress(_) => {
-                match &*inner.frame.borrow() {
-                    Frame::Hyprland(frame) => frame.send_copy(buffer, 1),
-                    _ => return Err(Error::Failed("no frame object to copy into".into())),
-                }
-            }
+            Target::ExportHandle(_) | Target::ExportAddress(_) => match &*inner.frame.borrow() {
+                Frame::Export(frame) => frame.frame.send_copy(buffer, 1),
+                _ => return Err(Error::Failed("no frame object to copy into".into())),
+            },
             Target::WlrOutput(_) | Target::WlrRegion(..) => match &*inner.frame.borrow() {
                 Frame::Wlr(frame) => frame.send_copy(buffer),
                 _ => return Err(Error::Failed("no frame object to copy into".into())),
@@ -472,57 +521,129 @@ fn install_ext_frame(
     frame
 }
 
-fn install_hyprland_frame(inner: &Rc<SessionInner>, proxy: Proxy) {
+fn install_export_frame(inner: &Rc<SessionInner>, proxy: Proxy) {
     inner.frame.borrow_mut().destroy();
-    let frame = hypr::CcHyprlandToplevelExportFrameV1::new(proxy);
+    let frame = export::CcHyperwmToplevelExportFrameV1::new(proxy);
+    let probe = Rc::new(FrameProbe::default());
+    // Every event confirms the frame; a frame the session let go of before
+    // the probe's answer ignores its events (the session has moved on).
+    let seen = |probe: &Rc<FrameProbe>| {
+        probe.confirmed.set(true);
+        !probe.released.get()
+    };
     let pending = Rc::new(RefCell::new(Constraints::default()));
-    let p = pending.clone();
+    let (p, pr) = (pending.clone(), probe.clone());
     frame.set_buffer(move |_, format, width, height, stride| {
+        if !seen(&pr) {
+            return;
+        }
         let mut c = p.borrow_mut();
         c.width = width;
         c.height = height;
         c.shm_stride = Some(stride);
         c.shm_formats.push(format.0);
     });
-    let p = pending.clone();
+    let (p, pr) = (pending.clone(), probe.clone());
     frame.set_linux_dmabuf(move |_, format, width, height| {
+        if !seen(&pr) {
+            return;
+        }
         let mut c = p.borrow_mut();
         c.width = width;
         c.height = height;
         c.dmabuf.push((format, Vec::new()));
     });
-    let weak = Rc::downgrade(inner);
+    let (weak, pr) = (Rc::downgrade(inner), probe.clone());
     frame.set_buffer_done(move |_| {
-        if let Some(inner) = weak.upgrade() {
+        if seen(&pr)
+            && let Some(inner) = weak.upgrade()
+        {
             let constraints = pending.borrow().clone();
             report(&inner, Event::Constraints(constraints));
         }
     });
-    let weak = Rc::downgrade(inner);
+    let (weak, pr) = (Rc::downgrade(inner), probe.clone());
     frame.set_flags(move |_, flags| {
-        if let Some(inner) = weak.upgrade()
-            && flags.0 & hypr::HyprlandToplevelExportFrameV1Flags::Y_INVERT.0 != 0
+        if seen(&pr)
+            && let Some(inner) = weak.upgrade()
+            && flags.0 & export::HyperwmToplevelExportFrameV1Flags::Y_INVERT.0 != 0
         {
             inner.transform.set(BufferTransform::Flipped180);
         }
     });
-    let weak = Rc::downgrade(inner);
+    let (weak, pr) = (Rc::downgrade(inner), probe.clone());
     frame.set_ready(move |_, _, _, _| {
+        if !seen(&pr) {
+            return;
+        }
         let Some(inner) = weak.upgrade() else {
             return;
         };
         inner.frame.borrow_mut().destroy();
         report(&inner, Event::Ready(inner.transform.get()));
     });
-    let weak = Rc::downgrade(inner);
+    let (weak, pr) = (Rc::downgrade(inner), probe.clone());
     frame.set_failed(move |_| {
+        if !seen(&pr) {
+            return;
+        }
         let Some(inner) = weak.upgrade() else {
             return;
         };
         inner.frame.borrow_mut().destroy();
         report(&inner, Event::Failed(Failure::Unknown));
     });
-    *inner.frame.borrow_mut() = Frame::Hyprland(frame);
+    probe_export_frame(inner, &frame, &probe);
+    *inner.frame.borrow_mut() = Frame::Export(ExportFrame { frame, probe });
+}
+
+/// Sends the `wl_display.sync` that tells whether the compositor made
+/// `frame` ([`ExportFrame`]), on the frame's queue so that the frame's
+/// events come first. On the answer: a confirmed frame the session let go of
+/// meanwhile is destroyed; an unconfirmed one is forgotten on the client
+/// side only and, unless the session let go of it, reported as
+/// `failed(stopped)`: the window is gone.
+fn probe_export_frame(
+    inner: &Rc<SessionInner>,
+    frame: &Sp<export::CcHyperwmToplevelExportFrameV1>,
+    probe: &Rc<FrameProbe>,
+) {
+    let Some(frame_proxy) = frame.proxy() else {
+        return;
+    };
+    let Some(connection) = frame_proxy.connection() else {
+        return;
+    };
+    let display = connection.display().create_wrapper();
+    display.set_queue(Some(&frame_proxy.queue()));
+    let display = wayland::CcWlDisplay::new(display);
+    let callback = display.send_sync();
+    forget(display.proxy());
+    let Some(callback) = callback.map(wayland::CcWlCallback::new) else {
+        // The connection is gone: nothing more is sent on the frame either.
+        probe.answered.set(true);
+        return;
+    };
+    // The callback keeps itself (and the frame) alive until its `done`.
+    let keep = Rc::new(RefCell::new(Some(callback.clone())));
+    let (frame, probe, weak) = (frame.clone(), probe.clone(), Rc::downgrade(inner));
+    callback.set_done(move |_, _| {
+        keep.borrow_mut().take();
+        probe.answered.set(true);
+        if probe.confirmed.get() {
+            if probe.released.get() {
+                frame.send_destroy();
+            }
+            return;
+        }
+        forget(frame.proxy());
+        if !probe.released.get()
+            && let Some(inner) = weak.upgrade()
+        {
+            log::debug!("capture: the compositor made no frame object (the window is gone)");
+            report(&inner, Event::Failed(Failure::Stopped));
+        }
+    });
 }
 
 fn install_wlr_frame(inner: &Rc<SessionInner>, proxy: Proxy) {

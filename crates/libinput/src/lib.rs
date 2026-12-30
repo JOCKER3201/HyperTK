@@ -24,7 +24,7 @@
 //! | `builddir.h` | `builddir` (the build root comes from `build.rs`) |
 //! | `libinput-plugin-lua.c` | PORT: the Lua plugin runtime is not ported (C dependency) |
 //! | `libinput-plugin-mtdev.c` | PORT: mtdev (protocol-A devices) is not ported (C dependency) |
-//! | libwacom support | PORT: not ported (C dependency) |
+//! | libwacom support | `libwacom`: a reader of libwacom's data files (devices: reversible, integration, pairing; styli: names, buttons, axes, eraser; pads: buttons, mode groups, LEDs); the SVG layouts and the other fields of the files are not read |
 //! | `libinput.sym`, `libinput-restore-selinux-context.sh` | not ported (C linkage, packaging) |
 
 #![allow(clippy::module_inception)]
@@ -81,6 +81,7 @@ pub mod libinput_private;
 pub mod libinput_private_config;
 pub mod libinput_version;
 pub mod libinput_versionsort;
+pub mod libwacom;
 pub mod path_seat;
 pub mod quirks;
 pub mod timer;

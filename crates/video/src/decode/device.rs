@@ -6,9 +6,10 @@
 //! The video device: a second logical `VkDevice` on the Vulkan context's
 //! physical device, with a video decode queue and a graphics queue.
 //!
-//! **Why a second device.** `hypertk_vk::Context` creates its device with
+//! **Why a second device.** `hyperwm_vulkan::Context` creates its device with
 //! one graphics queue and without the video extensions or the sampler
-//! Y′CbCr conversion feature, and `hypertk-vk` is not changed in batch 7.
+//! Y′CbCr conversion feature (the compositor shares that crate and its
+//! device).
 //! A second device on the same physical device (created from the
 //! context's instance, which it keeps alive through a `Context` clone) has
 //! everything decoding needs. Only RGB frames cross between the two
@@ -59,9 +60,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use hypertk_vk::{ash, vk};
+use hyperwm_vulkan::{ash, vk};
 
-use crate::decode::picture::SemaphorePoint;
+use crate::decode::picture::{PictureState, SemaphorePoint};
 use crate::error::DecodeError;
 use crate::types::{ChromaFormat, Codec, StreamFormat};
 
@@ -155,7 +156,7 @@ pub(crate) fn level_name(codec: Codec, level: u8) -> String {
 impl DecodeCapabilities {
     /// Queries the context's physical device (instance-level calls only).
     /// Empty when the device lacks `VK_KHR_video_queue` or a decode family.
-    pub fn query(ctx: &hypertk_vk::Context) -> DecodeCapabilities {
+    pub fn query(ctx: &hyperwm_vulkan::Context) -> DecodeCapabilities {
         query_physical(ctx.entry(), ctx.instance(), ctx.physical_device())
     }
 
@@ -326,7 +327,7 @@ pub(crate) struct Garbage {
 }
 
 struct DeviceInner {
-    ctx: hypertk_vk::Context,
+    ctx: hyperwm_vulkan::Context,
     device: ash::Device,
     /// The same function table, shared by pictures.
     shared_fns: Arc<ash::Device>,
@@ -343,6 +344,9 @@ struct DeviceInner {
     external_semaphore_fd: Option<ash::khr::external_semaphore_fd::Device>,
     drm_format_modifier: Option<ash::ext::image_drm_format_modifier::Device>,
     garbage: Mutex<Vec<Garbage>>,
+    /// The use state of every picture of the device (pooled, held by a consumer, or waiting in `garbage`), so that
+    /// [`VideoDevice::forget_semaphore`] can drop the release points naming a semaphore about to be destroyed.
+    pictures: Mutex<Vec<std::sync::Weak<Mutex<PictureState>>>>,
     next_picture_id: AtomicU64,
 }
 
@@ -375,8 +379,14 @@ impl std::fmt::Debug for VideoDevice {
     }
 }
 
+/// A required feature or queue the device lacks (the Vulkan core's
+/// `Error::Missing` holds static text only, so the device's name and the
+/// feature go into an `Unsupported` error).
 fn missing(what: impl Into<String>) -> DecodeError {
-    DecodeError::Vulkan(hypertk_vk::Error::Missing(what.into()))
+    DecodeError::Vulkan(hyperwm_vulkan::Error::Unsupported(format!(
+        "missing vulkan feature: {}",
+        what.into()
+    )))
 }
 
 fn semaphore_supports_sync_fd(instance: &ash::Instance, pd: vk::PhysicalDevice) -> bool {
@@ -394,11 +404,12 @@ fn semaphore_supports_sync_fd(instance: &ash::Instance, pd: vk::PhysicalDevice) 
 impl VideoDevice {
     /// Creates the device on `ctx`'s physical device (module docs).
     /// [`DecodeError::Vulkan`] when a required feature is missing
-    /// (`Error::Missing` naming it).
-    pub fn new(ctx: &hypertk_vk::Context) -> Result<VideoDevice, DecodeError> {
+    /// (`Error::Unsupported` with `missing vulkan feature: ...` naming the
+    /// device and the feature).
+    pub fn new(ctx: &hyperwm_vulkan::Context) -> Result<VideoDevice, DecodeError> {
         // The context already opened the driver; keeping the slack in the
-        // link costs nothing (hypertk_vk::static_tls).
-        hypertk_vk::static_tls::reserve();
+        // link costs nothing (hyperwm_vulkan::static_tls).
+        hyperwm_vulkan::static_tls::reserve();
         let instance = ctx.instance();
         let pd = ctx.physical_device();
         let extensions = caps::device_extensions(instance, pd);
@@ -597,13 +608,14 @@ impl VideoDevice {
                 external_semaphore_fd,
                 drm_format_modifier,
                 garbage: Mutex::new(Vec::new()),
+                pictures: Mutex::new(Vec::new()),
                 next_picture_id: AtomicU64::new(1),
             }),
         })
     }
 
     /// The Vulkan context it was created from.
-    pub fn context(&self) -> &hypertk_vk::Context {
+    pub fn context(&self) -> &hyperwm_vulkan::Context {
         &self.inner.ctx
     }
 
@@ -766,7 +778,7 @@ impl VideoDevice {
             .memory_type_index(requirements.memory_type_bits, preferred | required)
             .or_else(|| self.memory_type_index(requirements.memory_type_bits, required))
             .ok_or_else(|| {
-                DecodeError::Vulkan(hypertk_vk::Error::Unsupported(format!(
+                DecodeError::Vulkan(hyperwm_vulkan::Error::Unsupported(format!(
                     "no memory type with {required:?} for bits {:#x}",
                     requirements.memory_type_bits
                 )))
@@ -820,8 +832,11 @@ impl VideoDevice {
                 // SAFETY: deferred points name semaphores of this device
                 // that live at least as long as the item waiting for them
                 // (the item owns them, or their owner registered them as
-                // release points and keeps them alive). A failed query
-                // (device loss) counts as passed: nothing runs any more.
+                // release points and keeps them alive until it destroys
+                // them, after waiting for them and calling
+                // `forget_semaphore`, which removes their points from here).
+                // A failed query (device loss) counts as passed: nothing
+                // runs any more.
                 unsafe { device.get_semaphore_counter_value(point.semaphore) }
                     .map_or(true, |value| value >= point.value)
             };
@@ -835,6 +850,57 @@ impl VideoDevice {
         // a semaphore another pending item waits on only if it owns it, in
         // which case that other item is this one (see `reached`).
         drop(finished);
+    }
+
+    /// Keeps the use state of a new picture, so that [`VideoDevice::forget_semaphore`] reaches its release points.
+    pub(crate) fn register_picture(&self, state: &Arc<Mutex<PictureState>>) {
+        let mut pictures = self
+            .inner
+            .pictures
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        // Pictures gone are pruned now and then; the list stays near the number of live pictures.
+        if pictures.len() >= 64 && pictures.len().is_power_of_two() {
+            pictures.retain(|picture| picture.strong_count() > 0);
+        }
+        pictures.push(Arc::downgrade(state));
+    }
+
+    /// Forgets every point that names `semaphore`, a semaphore of this device its owner is about to destroy after
+    /// waiting until every value it signals has passed: the release points of every picture (pooled, held by a
+    /// consumer, or waiting in the deferred destruction) and the points the deferred resources wait for. They have
+    /// passed, and a point naming a destroyed semaphore must never be used again: the deferred destruction would
+    /// query it (a use after free in the driver) and the next decode into a pooled picture would wait on it. Then
+    /// destroys the deferred resources that wait for nothing any more.
+    pub(crate) fn forget_semaphore(&self, semaphore: vk::Semaphore) {
+        if semaphore == vk::Semaphore::null() {
+            return;
+        }
+        {
+            let mut pictures = self
+                .inner
+                .pictures
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            pictures.retain(|picture| {
+                let Some(state) = picture.upgrade() else {
+                    return false;
+                };
+                let mut state = state.lock().unwrap_or_else(|e| e.into_inner());
+                state.releases.retain(|point| point.semaphore != semaphore);
+                if state.ready.semaphore == semaphore {
+                    state.ready = SemaphorePoint::NONE;
+                }
+                true
+            });
+        }
+        {
+            let mut garbage = self.inner.garbage.lock().unwrap_or_else(|e| e.into_inner());
+            for item in garbage.iter_mut() {
+                item.waits.retain(|point| point.semaphore != semaphore);
+            }
+        }
+        self.collect_garbage();
     }
 }
 

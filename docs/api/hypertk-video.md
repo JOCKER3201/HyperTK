@@ -28,7 +28,7 @@ a file. Hardware decoding only.
 
 Dependencies (final: five agents share the crate, so
 `crates/video/Cargo.toml` stays the architect's; a change is a contract
-issue): `hypertk-core`, `hypertk-vk` (and `ash` through it), `hypertk-scene`
+issue): `hypertk-core`, `hyperwm-vulkan` (and `ash` through it; it replaced `hypertk-vk` in fleet 4), `hypertk-scene`
 (`LiveTexture`), `hypertk-render` (external textures), `hypertk-present`
 (`PresentSurface`, image descriptions), `hypertk-protocols`,
 `hypertk-wayland-client`, `hyperwm-utils`, `hypertk-shaders` (runtime
@@ -40,8 +40,7 @@ covers the fds.
 
 ## 2. Devices, threads and the path of a frame
 
-**Two Vulkan devices on one GPU.** `hypertk_vk::Context` (finished, not
-changed in batch 7) has one graphics queue and neither the video
+**Two Vulkan devices on one GPU.** `hyperwm_vulkan::Context` (`hypertk_vk::Context` before fleet 4) has one graphics queue and neither the video
 extensions nor `samplerYcbcrConversion`. `decode::VideoDevice` is a second
 logical device on the context's physical device, created from the
 context's instance, with a graphics + compute queue and a video decode
@@ -53,7 +52,7 @@ targets, written in `GENERAL` with acquire from / release to
 `VK_QUEUE_FAMILY_FOREIGN_EXT`, synchronised with sync files in both
 directions — the model the renderer's external textures and the
 presenter's dmabuf buffers already follow. One device later (open point
-5 of ARCHITECTURE.md section 18): if `hypertk-vk` gains video queues,
+5 of ARCHITECTURE.md section 18): if `hyperwm-vulkan` gains video queues,
 `VideoDevice::new` takes them from the context and no public item
 changes.
 
@@ -186,10 +185,14 @@ The stubs are authoritative (signatures and doc comments). Map:
 - `player`: `VideoContext`, `Player`, `PlayerOptions`, `PlayerState`,
   `PlayerEvent`, `FillMode`, `WaylandOutputs`, `SurfaceOutput`,
   `SurfaceOutputOptions` (mod.rs); `PlaybackClock`, `StreamTime`,
-  `frame_at` (clock.rs); `HdrMode`, `ToneMapping`, `HdrSettings`,
-  `ColorSupport`, `DisplayColor`, `OutputPath`, `choose_path`,
-  `passthrough_description`, `sdr_description`, `tone_map`, `curves::*`,
-  the luminance constants (hdr.rs); `Role`, `Notice`, `position`,
+  `frame_at` (clock.rs); `HdrMode`, `ToneMapping`, `HdrSettings`
+  (`for_display`), `ColorSupport`, `DisplayColor`, `OutputPath`,
+  `choose_path`, `target_peak`, `output_peak`, `passthrough_description`,
+  `sdr_description`, `tone_map`, `curves::*`, the luminance constants
+  (`DEFAULT_TARGET_PEAK` among them; hdr.rs); `SharedOutput`
+  (`take_frame`, `release`, `set_display_peak`, `display_peak`),
+  `SharedFrame` (`color`, `peak`, `hdr`), `SharedColor` (`Srgb`, `Pq2020`,
+  `Gamma22`) (shared.rs); `Role`, `Notice`, `position`,
   `short_path`, `SHIFT_INTERVAL`, `POSITIONS`, the colours and sizes
   (notice.rs); `PeakState` and the detector constants (peak.rs);
   `StreamInfo`, `probe`, `probe_with` (probe.rs); `Converter`,
@@ -292,7 +295,7 @@ malformed input may be (under `tests/fixtures/<prefix>/`).
 | bitstream | For H.264 (8, 10 bits, with and without B-frames, HDR10), H.265 (8, 10, HDR10), AV1 (libaom with hidden frames, rav1e, SVT-AV1 HDR10): parse the configuration record and every packet with a `Trace` and compare element by element with `trace_headers`' units of the same NAL/OBU (names and values); the derived values (visible size, `max_dpb_frames`, `num_reorder_frames`, RPS lists, `OrderHints`, tile offsets) against values recomputed in the test from the trace and the specification's equations; the std structures' fields against the trace for each owner. Truncated and corrupted units: no panic. |
 | decode-core | `decode_device` (harness = false): device creation on lavapipe (no decode queue, empty capabilities, `upload_picture` + `read_back` round trip) and, with `HYPERTK_TEST_REAL_GPU=1`, on the real GPU (capabilities list H.264, H.265, AV1 at 8 and 10 bits as the driver reports; `check` reasons). `decode_h264`: H.264 8-bit (and 10-bit when the device lists High 10; otherwise the `check` reason is asserted), MP4 and Matroska, with and without B-frames, `gop(4)` with a `reset` after packet 4: every frame bit-exact with `decode_raw`, timestamps in output order equal ffprobe's sorted `pts`. Prints `skipped: <reason>` without the real GPU. |
 | hevc-av1 | `decode_h265`, `decode_av1` as `decode_h264` for their codecs: H.265 Main and Main 10 (CRA/RASL at a loop: `reset` then the same packets again give the same frames), AV1 8 and 10 bits from libaom (hidden frames, `show_existing_frame`), rav1e and SVT-AV1, MP4, Matroska and WebM; bit-exact with `decode_raw` (libdav1d). As built: H.265 Main in MP4 (reordered, four slices per picture), Matroska (no reordering) and fragmented MP4 (`gop(4)`), Main 10 in MP4 (320×180: a conformance window) and Matroska HDR10 (SEI or container metadata on every frame); the keyframe flags against the container's sync samples; a loop (`reset`, the same packets, the same frames and decode indices); a restart at the last CRA picture after a `reset` gives ffmpeg's frames without that CRA picture's RASL pictures (found from the NAL unit types). AV1: libaom MP4 with hidden frames and `show_existing_frame` (checked in `trace_headers`, and a frame shown after a later-decoded one), libaom Matroska 10-bit and WebM without reordering, rav1e MP4 and Matroska 10-bit, SVT-AV1 fragmented MP4 and WebM HDR10, a loop, and a restart at a key frame (packets before any key frame give no frames). Unit tests (private modules `decode/h265/dpb.rs`, `decode/av1/refs.rs`): POC wrap-around (8-1), the RPS lists (8-5) and their marking, C.5.2 bumping (reorder, latency, DPB fullness), AV1 slot refresh, `show_existing_frame` (once; key frames refresh every slot), DPB slot reuse. On lavapipe: `NoVideoDecode` from both decoders and `create_decoder`. Later additions: AV1 with a sequence maximum beyond the device's sizes (SVT-AV1 switch frames, 16384×8704 for 320×176), frame sizes changing in one session and a session recreated for a larger frame (against libdav1d's frames at their own sizes, `-noautoscale`), libaom screen content decoded 60 times between rounds of H.264 and H.265 sessions; H.265 CTB 32, CTB 16 Main 10, CTB 16 without SAO or without deblocking (all exact) and CTB 16 8-bit with both (luma exact, chroma exact or ffmpeg's `-hwaccel vulkan` frames on the same driver, section 6). |
-| player | `player_clock` (start, pause, resume, loop wrap, `instant_of`, frame selection at 24/25/30/60 fps against 60/144 Hz presentation times: each frame shown for the right number of refreshes, none dropped or repeated at the loop seam), `player_hdr` (PQ and HLG curves against BT.2100/BT.2408 anchors: PQ 0.5081 ↔ 100, 0.5807 ↔ 203, 0.7518 ↔ 1000 cd/m² (4 decimals); HLG 0.75 ↔ 203 cd/m² (±0.5) at a 1000 cd/m² display; BT.2390 and the other curves against the equations implemented independently in the test; `choose_path` for every combination; the passthrough description), `player_notice` (mpvbackground's texts and walk), `player_probe` (streams from `tests/support` and broken files: info and notices). `player_convert` (harness = false, lavapipe; real GPU with the variable): `upload_picture` frames with known Y′CbCr values through `convert_to_pixels` against H.273/BT.709/BT.2020 conversions computed in the test (±1 LSB, 10-bit targets without dither), fill modes, dither pattern, tone mapping and passthrough of PQ ramps, peak detection on synthetic frames (block maxima, averages, smoothing, scene reset). `player_playback` (harness = false, real GPU only): a headless `VideoContext` on the real GPU plays test streams into the texture output; frames read back through `Converter` match the decoded frames' conversion; loop and pause timing within one refresh. `rig_player` (`#[ignore]`, the rig): a surface output under a layer window on Hyprland, screenshots with grim show the converted test pattern; HDR passthrough sets the PQ description (checked with the compositor's `hyprctl`-visible state or the protocol objects) when the rig output reports PQ, else tone mapping. |
+| player | `player_clock` (start, pause, resume, loop wrap, `instant_of`, frame selection at 24/25/30/60 fps against 60/144 Hz presentation times: each frame shown for the right number of refreshes, none dropped or repeated at the loop seam), `player_hdr` (PQ and HLG curves against BT.2100/BT.2408 anchors: PQ 0.5081 ↔ 100, 0.5807 ↔ 203, 0.7518 ↔ 1000 cd/m² (4 decimals); HLG 0.75 ↔ 203 cd/m² (±0.5) at a 1000 cd/m² display; BT.2390 and the other curves against the equations implemented independently in the test; `choose_path` for every combination; the passthrough description), `player_notice` (mpvbackground's texts and walk), `player_probe` (streams from `tests/support` and broken files: info and notices). `player_convert` (harness = false, lavapipe; real GPU with the variable): `upload_picture` frames with known Y′CbCr values through `convert_to_pixels` against H.273/BT.709/BT.2020 conversions computed in the test (±1 LSB, 10-bit targets without dither), fill modes, dither pattern, tone mapping and passthrough of PQ ramps, peak detection on synthetic frames (block maxima, averages, smoothing, scene reset). `player_playback` (harness = false, real GPU only): a headless `VideoContext` on the real GPU plays test streams into the texture output; frames read back through `Converter` match the decoded frames' conversion; loop and pause timing within one refresh. `rig_player` (`#[ignore]`, the rig): a surface output under a layer window on HyperWM, screenshots with grim show the converted test pattern; HDR passthrough sets the PQ description (checked with the compositor's `hyperctl`-visible state or the protocol objects) when the rig output reports PQ, else tone mapping. |
 
 GPU tests follow `docs/API.md` section 2 (`harness = false`, lavapipe
 selected in `main` before any thread, `HYPERTK_TEST_REAL_GPU=1` for the
@@ -305,7 +308,7 @@ queue` there. Counts come from the `test result:` lines of every binary.
 - One `VideoContext::new(&app.vulkan(), app.renderer(), &app.event_loop())`
   per process; one `Player` per function (wallpaper, screensaver) and screen
   (P5 pauses screens one by one, as mpvbackground runs one mpv per output)
-  with `PlayerOptions { role, hdr, .. }`; `set_source(path)` from dconf;
+  with `PlayerOptions { role, hdr, .. }`; `set_source(path)` from `hyper-shell.lua`;
   `set_hdr` on settings changes; `set_paused` for a covering screensaver
   or a fullscreen window; `restart` when the screensaver shows.
 - Showing it: either `player.texture()` in a `hypertk::CaptureView` (any
@@ -317,6 +320,18 @@ queue` there. Counts come from the `test result:` lines of every binary.
   `set_geometry` to the window's size and `set_display` from
   `hypertk_svc_wayland::color::OutputColor` (`is_hdr()`): this path does
   HDR passthrough and needs no composition by the shell.
+- Embedded (the shell inside HyperWM, docs/EMBEDDED.md section 5.4):
+  `player.add_shared_output(hdr_target)` per screen, with
+  `set_display_peak` from the screen's PQ colour description
+  (`luminances.max`): `HdrSettings::peak_nits` 0 follows it (the shell's
+  `hdr-peak-nits` default), any other value is the user's target. Each
+  `SharedFrame` names its transfer (`SharedColor`: PQ/BT.2020, gamma 2.2
+  for tone-mapped HDR, sRGB for SDR content), its peak after the player's
+  own compression (`peak`, `hdr::output_peak`) and the stream's static
+  metadata (`hdr`), from which the shell builds the frame's
+  `ColorDescription` (luminances max = `peak`; mastering display, MaxCLL
+  and MaxFALL limited to `peak`), so that the compositor does not tone map
+  the frames again.
 - Notices: `player.notice()` / `PlayerEvent::Notice`; the shell draws
   `Notice::title()` and `details()` on black with `notice::TITLE_COLOR`,
   `DETAIL_COLOR`, `TITLE_SIZE`, `DETAIL_SIZE` (fractions of the screen
@@ -325,8 +340,8 @@ queue` there. Counts come from the `test result:` lines of every binary.
 - The shell's probe (SHELL-P5.md section 7): `probe(path)` on a worker
   thread, then `VideoContext::capabilities().check(&info.format)` on the
   main thread, so that "the hardware cannot decode it" stays apart from "not
-  a playable video". `ToneMapping::from_mpv_name` maps the dconf enum's ten
-  nicks (five fall back to `Auto`). hyper-settings does not probe in fleet 3
+  a playable video". `ToneMapping::from_mpv_name` maps the settings' ten
+  tone-mapping nicks (five fall back to `Auto`). hyper-settings does not probe in fleet 3
   (docs/SETTINGS.md has no video dependency); `probe_with` and
   `StreamInfo::describe()` are there for a later settings page.
 
@@ -334,7 +349,7 @@ queue` there. Counts come from the `test result:` lines of every binary.
 
 1. **One device.** The second logical device costs a device's memory
    overhead and cross-device sync files per frame; folding video queues
-   into `hypertk-vk`'s context (ARCHITECTURE.md section 18, point 5) is
+   into `hyperwm-vulkan`'s context (ARCHITECTURE.md section 18, point 5) is
    a later change that keeps this API.
 2. **Colour features.** `hypertk-present` keeps the colour manager's
    supported features private, so `WaylandOutputs` binds

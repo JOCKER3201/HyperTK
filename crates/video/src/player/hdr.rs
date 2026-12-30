@@ -29,20 +29,35 @@
 //! units). Content brighter than `peak_nits` is compressed to it with the
 //! selected curve (mpv's `target-peak`).
 //!
+//! **Target peak.** [`HdrSettings::peak_nits`] is an explicit target (100
+//! to 10000 cd/m²); 0 follows the display: the shared-image output takes
+//! the peak of the output it is shown on
+//! (`SharedOutput::set_display_peak`, [`HdrSettings::for_display`]), and
+//! [`DEFAULT_TARGET_PEAK`] stands in while that is unknown.
+//!
+//! **Frame peak** ([`output_peak`]): the brightest luminance a target's
+//! frames can hold, which their description names so that the compositor
+//! neither compresses them again nor clips them. Passthrough: the content's
+//! peak (HLG: [`HLG_DISPLAY_PEAK`]; PQ: `HdrMetadata::peak_luminance`, else
+//! the target with peak detection and [`DEFAULT_CONTENT_PEAK`] without),
+//! never above the target peak the player compresses it to. Every other
+//! path: SDR white.
+//!
 //! **Tone mapping** to SDR: linear light in cd/m² (PQ EOTF; HLG through
 //! its OOTF at 1000 cd/m²), the curve maps the source peak to SDR white =
 //! [`SDR_REFERENCE_WHITE`] (203 cd/m², BT.2408), applied to
 //! `max(R, G, B)` with the ratio scaling all three (hue preserving), then
 //! BT.2020 → BT.709 in linear light (negative components clipped), divided
 //! by 203, encoded with the pure power 1/2.2 (hypertk-present describes
-//! SDR surfaces as gamma 2.2 with sRGB primaries). The source peak is the
+//! SDR surfaces as gamma 2.2 with sRGB primaries; the shared-image output
+//! labels such frames `SharedColor::Gamma22`). The source peak is the
 //! detected peak with [`HdrSettings::peak_detection`] (peak.rs), else
 //! `HdrMetadata::peak_luminance`, else [`DEFAULT_CONTENT_PEAK`]; HLG
 //! content's peak is [`HLG_DISPLAY_PEAK`].
 
 use hypertk_present::{ImageDescription, TransferFunction};
 
-use crate::types::ColorInfo;
+use crate::types::{ColorInfo, HdrMetadata, TransferCharacteristics};
 
 /// SDR reference white in HDR terms (BT.2408): SDR 100 % = 203 cd/m².
 pub const SDR_REFERENCE_WHITE: f64 = 203.0;
@@ -54,6 +69,10 @@ pub const PASSTHROUGH_MIN_LUMINANCE: f64 = 0.005;
 pub const DEFAULT_CONTENT_PEAK: f64 = 1000.0;
 /// The nominal display peak HLG is rendered for (BT.2100 reference).
 pub const HLG_DISPLAY_PEAK: f64 = 1000.0;
+/// The target peak of settings that follow the display
+/// ([`HdrSettings::peak_nits`] = 0) while the display's peak is unknown
+/// (mpvbackground's default `peak_nits`).
+pub const DEFAULT_TARGET_PEAK: f64 = 1000.0;
 
 /// Keep HDR on HDR outputs, or tone map everywhere (mpvbackground's
 /// `HdrMode`).
@@ -134,7 +153,10 @@ impl ToneMapping {
 pub struct HdrSettings {
     /// Passthrough or tone mapping.
     pub mode: HdrMode,
-    /// Target peak in cd/m² for HDR output (100 to 10000).
+    /// Target peak in cd/m² for HDR output (100 to 10000; values outside
+    /// are limited to it). 0 follows the display: the peak of the output a
+    /// shared-image output is shown on (`SharedOutput::set_display_peak`),
+    /// [`DEFAULT_TARGET_PEAK`] while that is unknown.
     pub peak_nits: u32,
     /// The curve.
     pub tone_mapping: ToneMapping,
@@ -150,6 +172,23 @@ impl Default for HdrSettings {
             peak_nits: 1000,
             tone_mapping: ToneMapping::Auto,
             peak_detection: true,
+        }
+    }
+}
+
+impl HdrSettings {
+    /// `self` with `display_peak` (cd/m², the output's maximum luminance) as
+    /// the target peak when the settings follow the display
+    /// (`peak_nits` = 0), rounded and limited to 100 to 10000 cd/m²;
+    /// unchanged for an explicit target, or when `display_peak` is `None`,
+    /// not finite or not positive.
+    pub fn for_display(self, display_peak: Option<f64>) -> HdrSettings {
+        match display_peak {
+            Some(peak) if self.peak_nits == 0 && peak.is_finite() && peak > 0.0 => HdrSettings {
+                peak_nits: peak.round().clamp(100.0, 10_000.0) as u32,
+                ..self
+            },
+            _ => self,
         }
     }
 }
@@ -219,9 +258,47 @@ pub fn choose_path(
     }
 }
 
-/// [`HdrSettings::peak_nits`] within its range (100 to 10000 cd/m²).
-pub(crate) fn target_peak(settings: &HdrSettings) -> f64 {
-    f64::from(settings.peak_nits.clamp(100, 10_000))
+/// The target peak of HDR output in cd/m²: [`HdrSettings::peak_nits`]
+/// within its range (100 to 10000), [`DEFAULT_TARGET_PEAK`] for settings
+/// that follow a display whose peak is not known
+/// ([`HdrSettings::for_display`] puts it in when it is).
+pub fn target_peak(settings: &HdrSettings) -> f64 {
+    if settings.peak_nits == 0 {
+        DEFAULT_TARGET_PEAK
+    } else {
+        f64::from(settings.peak_nits.clamp(100, 10_000))
+    }
+}
+
+/// The brightest luminance in cd/m² that frames of content `color` with
+/// the stream's `metadata` hold on a target with `path` (module docs,
+/// "Frame peak"). [`OutputPath::Passthrough`]: the content's peak (HLG:
+/// [`HLG_DISPLAY_PEAK`]; PQ: `metadata.peak_luminance()` within 1 to
+/// 10000 cd/m², else the target peak with peak detection, whose measured
+/// peak is not known here, and [`DEFAULT_CONTENT_PEAK`] without), at most
+/// [`target_peak`], to which the player compresses anything brighter.
+/// Tone-mapped and SDR frames: [`SDR_REFERENCE_WHITE`] (their signal 1.0 is
+/// SDR white).
+pub fn output_peak(
+    path: OutputPath,
+    color: &ColorInfo,
+    metadata: &HdrMetadata,
+    settings: &HdrSettings,
+) -> f64 {
+    if path != OutputPath::Passthrough {
+        return SDR_REFERENCE_WHITE;
+    }
+    let target = target_peak(settings);
+    let content = if color.transfer == TransferCharacteristics::Hlg {
+        HLG_DISPLAY_PEAK
+    } else {
+        match metadata.peak_luminance() {
+            Some(peak) => peak.clamp(1.0, 10_000.0),
+            None if settings.peak_detection => target,
+            None => DEFAULT_CONTENT_PEAK,
+        }
+    };
+    content.min(target)
 }
 
 /// The image description of a passthrough surface: PQ, BT.2020, minimum

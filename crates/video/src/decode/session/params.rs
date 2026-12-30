@@ -6,7 +6,7 @@
 // id, PPS id); AV1 one sequence header).
 //! Creation of `VkVideoSessionParametersKHR` from [`SessionParameters`].
 
-use hypertk_vk::{ash, vk};
+use hyperwm_vulkan::{ash, vk};
 
 use crate::decode::session::SessionParameters;
 use crate::error::DecodeError;

@@ -24,7 +24,12 @@
 //! any thread.
 //!
 //! A release point's semaphore must stay alive until the point has passed
-//! (the player keeps one timeline per queue for its lifetime). Pictures
+//! (the player keeps one timeline per queue for its lifetime). An owner
+//! that destroys such a semaphore while pictures may still name it (a
+//! player's converter, whose pictures can outlive it) first waits until
+//! every value it signals has passed and calls
+//! `VideoDevice::forget_semaphore`, which removes its points from every
+//! picture and from the deferred destruction. Pictures
 //! whose pool is gone (the session was dropped or recreated), and
 //! [`upload_picture`]'s pictures, are destroyed once their release points
 //! have passed, without blocking the thread that drops them.
@@ -32,7 +37,7 @@
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-use hypertk_vk::{ash, vk};
+use hyperwm_vulkan::{ash, vk};
 
 use crate::decode::VideoDevice;
 use crate::decode::device::caps::{self, ProfileDesc};
@@ -152,7 +157,8 @@ pub(crate) struct PictureEntry {
     pub format: vk::Format,
     pub bit_depth: u8,
     pub extent: vk::Extent2D,
-    pub state: Mutex<PictureState>,
+    /// Shared with the device's list of pictures (`VideoDevice::forget_semaphore`).
+    pub state: Arc<Mutex<PictureState>>,
     /// Keeps the semaphores of `ready` alive (the session's timelines;
     /// only dropped).
     pub _sync: Option<Arc<Timelines>>,
@@ -639,6 +645,16 @@ pub(crate) fn create_entry(
         },
         None => vk::ImageView::null(),
     };
+    let state = Arc::new(Mutex::new(PictureState {
+        layout: vk::ImageLayout::UNDEFINED,
+        visible: vk::Rect2D {
+            offset: vk::Offset2D::default(),
+            extent: spec.extent,
+        },
+        ready: SemaphorePoint::NONE,
+        releases: Vec::new(),
+    }));
+    device.register_picture(&state);
     Ok(PictureEntry {
         id: device.next_picture_id(),
         image: PictureImage {
@@ -651,15 +667,7 @@ pub(crate) fn create_entry(
         format: spec.format,
         bit_depth,
         extent: spec.extent,
-        state: Mutex::new(PictureState {
-            layout: vk::ImageLayout::UNDEFINED,
-            visible: vk::Rect2D {
-                offset: vk::Offset2D::default(),
-                extent: spec.extent,
-            },
-            ready: SemaphorePoint::NONE,
-            releases: Vec::new(),
-        }),
+        state,
         _sync: sync,
     })
 }
@@ -1063,7 +1071,7 @@ fn read_planes(
     };
     if !done {
         abandon(device, shot, buffer, semaphore);
-        return Err(DecodeError::Vulkan(hypertk_vk::Error::Vulkan(
+        return Err(DecodeError::Vulkan(hyperwm_vulkan::Error::Vk(
             vk::Result::TIMEOUT,
         )));
     }

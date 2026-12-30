@@ -22,6 +22,11 @@
 //! and re-creates the popup with the new options (the item tree stays).
 //! Closing the parent closes its popups first (xdg-shell requires popups to
 //! be destroyed top-down).
+//!
+//! In embedded mode (docs/EMBEDDED.md section 5.4) a popup is a scene
+//! element in its parent's layer just above it, placed by the same
+//! positioner rules against its output (`crate::embedded`); `grab` takes the
+//! compositor's popup grab, whose end dismisses it like `popup_done`.
 
 use std::any::Any;
 use std::cell::{Cell, RefCell};
@@ -340,6 +345,28 @@ pub(crate) struct PopupRole {
 }
 
 impl PopupRole {
+    /// The parent window.
+    pub(crate) fn parent(&self) -> Option<Window> {
+        self.parent.upgrade()
+    }
+
+    /// The current options.
+    pub(crate) fn options(&self) -> PopupOptions {
+        self.options.borrow().clone()
+    }
+
+    /// Embedded: the backend placed the popup (relative to its parent).
+    pub(crate) fn set_geometry(&self, geometry: Rect) {
+        self.geometry.set(geometry);
+    }
+
+    /// Embedded: the compositor ended the popup's grab (a press outside):
+    /// emits `dismissed`, then the window closes.
+    pub(crate) fn dismiss(&self, window: &Window) {
+        self.dismissed.emit(());
+        window.role_closed();
+    }
+
     /// The `xdg_surface` while mapped (popups of this popup).
     pub(crate) fn xdg_surface(&self) -> Option<Sp<CcXdgSurface>> {
         self.protocol
@@ -442,8 +469,11 @@ impl PopupWindow {
         let Some(app) = parent.app() else {
             return Err(Error::Io(io::Error::from(io::ErrorKind::NotConnected)));
         };
-        // Fail early without the global.
-        app.inner.xdg_wm_base()?;
+        // Fail early without the global (embedded popups are scene
+        // elements over their parent, docs/EMBEDDED.md section 5.4).
+        if !app.is_embedded() {
+            app.inner.xdg_wm_base()?;
+        }
         let title = format!("{} popup", parent.title());
         let window = Window::new_window(&app, WindowKind::Popup, &title);
         let role = Rc::new(PopupRole {
@@ -477,6 +507,10 @@ impl PopupWindow {
     pub fn reposition(&self, options: &PopupOptions) {
         *self.role.options.borrow_mut() = options.clone();
         if self.window.is_closed() {
+            return;
+        }
+        if self.window.is_embedded() {
+            crate::embedded::window_changed(&self.window);
             return;
         }
         let repositioned = {

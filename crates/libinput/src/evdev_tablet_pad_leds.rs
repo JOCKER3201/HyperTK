@@ -2,11 +2,9 @@
 //   src/evdev-tablet-pad-leds.c
 // See LICENSES/libinput-MIT.txt.
 //
-// PORT: libwacom is not ported (rule 13). Everything upstream puts under `#ifdef HAVE_LIBWACOM` that
-// PORT: needs the libwacom database (`pad_init_leds_from_libwacom`, `pad_fetch_group_index`,
-// PORT: `pad_find_button_group`, `pad_button_target_mode`) is not ported, so `pad_init_leds` always
-// PORT: takes the fallback group path. The LED and toggle-button building blocks that do not call
-// PORT: libwacom (`pad_led_new`, `pad_add_mode_group`, ...) are ported and ready for that path.
+// PORT: libwacom is read by the `libwacom` module (its data files, no C library): `pad_init_leds_from_libwacom`
+// PORT: and its helpers take the pad data from `WacomDevice`. Without an entry `pad_init_leds` takes the
+// PORT: fallback group path, as upstream does without libwacom.
 // PORT: `struct pad_led_group` (the mode group plus its lists) is the `PadLedGroup` stored in the
 // PORT: group's `backend` slot; `group->base.link` is the dispatch's `mode_groups` vector.
 // PORT: the LED brightness fds come from `open_restricted` as raw fds; they are borrowed through
@@ -20,6 +18,11 @@ use crate::libinput::{
     libinput_tablet_pad_mode_group_button_is_toggle, open_restricted,
 };
 use crate::libinput_private::{Libinput, LibinputTabletPadModeGroup};
+use crate::libwacom::{
+    WACOM_BUTTON_DIAL_MODESWITCH, WACOM_BUTTON_DIAL2_MODESWITCH, WACOM_BUTTON_DIRECTION,
+    WACOM_BUTTON_MODESWITCH, WACOM_BUTTON_RING_MODESWITCH, WACOM_BUTTON_RING2_MODESWITCH,
+    WACOM_BUTTON_TOUCHSTRIP_MODESWITCH, WACOM_BUTTON_TOUCHSTRIP2_MODESWITCH, WacomDevice,
+};
 use crate::util_bits::bit;
 use hyperwm_utils::memory::{Mut, Sp, Wp, make_shared};
 use std::any::Any;
@@ -104,7 +107,6 @@ fn pad_led_destroy(libinput: &Libinput, led: &PadModeLed) {
 }
 
 /// `pad_led_new`: the `path` is `<prefix><group>.<mode>/brightness`.
-#[allow(dead_code)]
 fn pad_led_new(
     libinput: &Libinput,
     prefix: &str,
@@ -183,7 +185,6 @@ fn pad_get_mode_group(pad: &PadDispatch, index: u32) -> Sp<LibinputTabletPadMode
 }
 
 /// `pad_led_group_add_toggle_button`
-#[allow(dead_code)]
 fn pad_led_group_add_toggle_button(
     group: &LibinputTabletPadModeGroup,
     button_index: u32,
@@ -208,7 +209,6 @@ fn pad_led_group_add_toggle_button(
 }
 
 /// `pad_led_get_sysfs_base_path`
-#[allow(dead_code)]
 fn pad_led_get_sysfs_base_path(device: &EvdevDevice) -> Option<String> {
     let udev_device = &device.udev_device;
 
@@ -224,7 +224,7 @@ fn pad_led_get_sysfs_base_path(device: &EvdevDevice) -> Option<String> {
 }
 
 /// `pad_add_mode_group`: returns a negative errno on failure.
-#[allow(dead_code, clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments)]
 fn pad_add_mode_group(
     pad: &PadDispatch,
     device: &EvdevDevice,
@@ -275,11 +275,241 @@ fn pad_add_mode_group(
     }
 
     if rc >= 0 {
-        pad.mode_groups.push(group);
+        pad.mode_groups.borrow_mut().insert(0, group); // leaf: `list_insert` puts the group at the head
         return 0;
     }
 
     pad_led_group_destroy(&libinput_device_get_context(device), &group);
+    rc
+}
+
+/// `is_litest_device`
+fn is_litest_device(device: &EvdevDevice) -> bool {
+    device
+        .udev_device
+        .property_value("LIBINPUT_TEST_DEVICE")
+        .is_some()
+}
+
+/// `pad_fetch_group_index`: the index of the mode group of a mode switch button, -1 on failure.
+fn pad_fetch_group_index(device: &EvdevDevice, wacom: &WacomDevice, button_index: usize) -> i32 {
+    let btn = (b'A' + button_index as u8) as char;
+    let flags = wacom.button_flags(button_index);
+    let led_group = wacom.button_led_group(button_index);
+
+    if flags & WACOM_BUTTON_MODESWITCH == 0 {
+        crate::evdev_log_bug_libinput!(
+            device,
+            "Cannot fetch group index for non-mode toggle button {}\n",
+            btn
+        );
+        return -1;
+    }
+
+    if led_group >= 0 {
+        return led_group;
+    }
+
+    // Note on group_index: libwacom gives us the led_group
+    // but this is really just the index of the entry in
+    // the StatusLEDs line. This is effectively always
+    // 0 for the first ring or strip and 1 for the second
+    // ring or strip. The few devices that matter
+    // have either a pair of rings or strips, not mixed.
+    //
+    // Which means for devices where we don't have StatusLEDs
+    // we can hardcode this behavior, if we ever get a ring+strip
+    // devcice we need to update libwacom for that anyway.
+    match flags & WACOM_BUTTON_MODESWITCH {
+        WACOM_BUTTON_RING_MODESWITCH => 0,
+        WACOM_BUTTON_RING2_MODESWITCH => 1,
+        WACOM_BUTTON_TOUCHSTRIP_MODESWITCH => 0,
+        WACOM_BUTTON_TOUCHSTRIP2_MODESWITCH => 1,
+        WACOM_BUTTON_DIAL_MODESWITCH => 0,
+        WACOM_BUTTON_DIAL2_MODESWITCH => 1,
+        _ => -1,
+    }
+}
+
+/// `pad_find_button_group`: the group of a button that is no mode switch, by its position; -1 if none.
+fn pad_find_button_group(
+    device: &EvdevDevice,
+    wacom: &WacomDevice,
+    button_index: usize,
+    button_flags: u32,
+) -> i32 {
+    for i in 0..wacom.num_buttons() {
+        if i == button_index {
+            continue;
+        }
+
+        let flags = wacom.button_flags(i);
+        if flags & WACOM_BUTTON_MODESWITCH == 0 {
+            continue;
+        }
+
+        if flags & WACOM_BUTTON_DIRECTION == button_flags & WACOM_BUTTON_DIRECTION {
+            return pad_fetch_group_index(device, wacom, i);
+        }
+    }
+
+    -1
+}
+
+/// `pad_button_target_mode`: the modes a toggle button can switch to are `MODE_NEXT` and the modes 0 to 3.
+fn pad_button_target_mode(wacom: &WacomDevice, button_index: usize) -> i32 {
+    match wacom.button_modeswitch_mode(button_index) {
+        mode @ (MODE_0 | MODE_1 | MODE_2 | MODE_3) => mode,
+        _ => MODE_NEXT,
+    }
+}
+
+/// `pad_init_leds_from_libwacom`: 0 on success, 1 if the tablet has no mode groups, a negative errno otherwise.
+fn pad_init_leds_from_libwacom(
+    pad: &PadDispatch,
+    device: &EvdevDevice,
+    wacom: Option<&WacomDevice>,
+) -> i32 {
+    let einval = -(rustix::io::Errno::INVAL.raw_os_error());
+    let enoent = -(rustix::io::Errno::NOENT.raw_os_error());
+
+    let Some(wacom) = wacom else {
+        return enoent;
+    };
+
+    let mut rc = einval;
+
+    'init: {
+        for b in 0..wacom.num_buttons() {
+            let btn = (b'A' + b as u8) as char;
+            let flags = wacom.button_flags(b);
+            let nmodes;
+            let mut ring_mask = 0;
+            let mut strip_mask = 0;
+            let mut dial_mask = 0;
+
+            if flags & WACOM_BUTTON_MODESWITCH == 0 {
+                continue;
+            }
+
+            let target_mode = pad_button_target_mode(wacom, b);
+
+            let group_index = pad_fetch_group_index(device, wacom, b);
+            match flags & WACOM_BUTTON_MODESWITCH {
+                WACOM_BUTTON_RING_MODESWITCH => {
+                    nmodes = wacom.ring_num_modes();
+                    ring_mask = 0x1;
+                }
+                WACOM_BUTTON_RING2_MODESWITCH => {
+                    nmodes = wacom.ring2_num_modes();
+                    ring_mask = 0x2;
+                }
+                WACOM_BUTTON_TOUCHSTRIP_MODESWITCH => {
+                    nmodes = wacom.strips_num_modes();
+                    strip_mask = 0x1;
+                }
+                WACOM_BUTTON_TOUCHSTRIP2_MODESWITCH => {
+                    // there is no get_strips2_...
+                    nmodes = wacom.strips_num_modes();
+                    strip_mask = 0x2;
+                }
+                WACOM_BUTTON_DIAL_MODESWITCH => {
+                    nmodes = wacom.dial_num_modes();
+                    dial_mask = 0x1;
+                }
+                WACOM_BUTTON_DIAL2_MODESWITCH => {
+                    nmodes = wacom.dial2_num_modes();
+                    dial_mask = 0x2;
+                }
+                _ => {
+                    crate::evdev_log_error!(
+                        device,
+                        "unable to init pad mode group: button {} has multiple modeswitch flags {:#x}\n",
+                        btn,
+                        flags
+                    );
+                    break 'init;
+                }
+            }
+            let have_status_led = wacom.button_led_group(b) >= 0;
+            if nmodes > 1 {
+                // PORT: a negative group index (a failed `pad_fetch_group_index`) is not an index of any group.
+                let group = u32::try_from(group_index)
+                    .map_or(Sp::null(), |index| pad_get_mode_group(pad, index));
+                if !group.valid() {
+                    rc = pad_add_mode_group(
+                        pad,
+                        device,
+                        group_index as u32,
+                        nmodes as u32,
+                        b as u32,
+                        target_mode,
+                        ring_mask,
+                        strip_mask,
+                        dial_mask,
+                        have_status_led,
+                    );
+                } else {
+                    // Multiple toggle buttons (Wacom MobileStudio Pro 16)
+                    rc = pad_led_group_add_toggle_button(&group, b as u32, target_mode);
+                    if rc < 0 {
+                        break 'init;
+                    }
+                }
+            }
+        }
+
+        if pad.mode_groups.borrow().is_empty() {
+            rc = 1;
+            break 'init;
+        }
+
+        // Now loop again to match the other buttons with the existing
+        // mode groups
+        for b in 0..wacom.num_buttons() {
+            let flags = wacom.button_flags(b);
+
+            if flags & WACOM_BUTTON_MODESWITCH != 0 {
+                continue;
+            }
+
+            let group_index = pad_find_button_group(device, wacom, b, flags);
+            if group_index == -1 {
+                crate::evdev_log_bug_libinput!(device, "unhandled position for button {}\n", b);
+                rc = einval;
+                break 'init;
+            }
+
+            let group = pad_get_mode_group(pad, group_index as u32);
+            if !group.valid() {
+                crate::evdev_log_bug_libinput!(
+                    device,
+                    "Failed to find group {} for button {}\n",
+                    group_index,
+                    b
+                );
+                rc = einval;
+                break 'init;
+            }
+            group
+                .button_mask
+                .set(group.button_mask.get() | bit(b as u32));
+        }
+
+        rc = 0;
+    }
+
+    if rc != 0 {
+        if rc == enoent && is_litest_device(device) {
+            crate::evdev_log_error!(
+                device,
+                "unable to init pad mode group: {}\n",
+                rustix::io::Errno::from_raw_os_error(-rc)
+            );
+        }
+        pad_destroy_leds(pad);
+    }
+
     rc
 }
 
@@ -302,18 +532,30 @@ fn pad_init_fallback_group(pad: &PadDispatch, device: &EvdevDevice) -> i32 {
 }
 
 /// `pad_init_leds`
-pub fn pad_init_leds(pad: &PadDispatch, device: &EvdevDevice) -> i32 {
+pub fn pad_init_leds(pad: &PadDispatch, device: &EvdevDevice, wacom: Option<&WacomDevice>) -> i32 {
+    let mut rc = 1;
     pad.mode_groups.clear();
 
     let nbuttons = pad.state.borrow().nbuttons;
     if nbuttons > 32 {
         crate::evdev_log_bug_libinput!(device, "Too many pad buttons for modes {}\n", nbuttons);
-        return 1;
+        return rc;
     }
 
     // If libwacom fails, we init one fallback group anyway
-    // PORT: `rc = pad_init_leds_from_libwacom(...)` is not ported (no libwacom), upstream's `rc` stays 1 here.
-    pad_init_fallback_group(pad, device)
+    rc = pad_init_leds_from_libwacom(pad, device, wacom);
+    if rc != 0 {
+        if rc < 0 && wacom.is_some() {
+            crate::evdev_log_debug!(
+                device,
+                "pad mode groups from libwacom failed ({}), using the fallback group\n",
+                rc
+            );
+        }
+        rc = pad_init_fallback_group(pad, device);
+    }
+
+    rc
 }
 
 /// `pad_destroy_leds`

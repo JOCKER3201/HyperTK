@@ -15,10 +15,11 @@
 use std::path::Path;
 use std::time::Duration;
 
+use hypertk_render::testing::Driver;
 use hypertk_video::container::Demuxer;
 use hypertk_video::decode::{DecodedFrame, Decoder, VideoDevice};
 use hypertk_video::types::{ColorInfo, HdrMetadata, Packet, TrackInfo};
-use hypertk_vk::{Context, ContextOptions};
+use hyperwm_vulkan::{Context, ContextOptions};
 
 use crate::support;
 
@@ -38,14 +39,15 @@ pub struct Device {
 /// single-threaded. `None` after printing why the test is skipped.
 pub fn device(test: &str) -> Option<Device> {
     hypertk_core::log::init_for_tests();
-    let real = support::real_gpu();
-    if !real {
-        // SAFETY: called first in main, before any thread starts.
-        if !unsafe { hypertk_vk::testing::use_lavapipe() } {
+    // SAFETY: called first in main, before any thread starts.
+    let real = match unsafe { hypertk_render::testing::select_driver() } {
+        Driver::RealGpu => true,
+        Driver::Lavapipe => false,
+        Driver::Missing => {
             support::skip("lavapipe (Mesa's software Vulkan) is not installed");
             return None;
         }
-    }
+    };
     let ctx = match Context::new(&ContextOptions {
         application_name: format!("hypertk-video {test}"),
         allow_software: !real,

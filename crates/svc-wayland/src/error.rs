@@ -27,7 +27,7 @@ pub enum Error {
     /// A system call failed (memfd, pipes, reading an offer).
     Io(io::Error),
     /// Vulkan failed (capture buffers).
-    Vulkan(hypertk_vk::Error),
+    Vulkan(hyperwm_vulkan::Error),
     /// The renderer failed (importing a captured frame).
     Render(hypertk_render::Error),
 }
@@ -71,8 +71,8 @@ impl From<io::Error> for Error {
     }
 }
 
-impl From<hypertk_vk::Error> for Error {
-    fn from(error: hypertk_vk::Error) -> Error {
+impl From<hyperwm_vulkan::Error> for Error {
+    fn from(error: hyperwm_vulkan::Error) -> Error {
         Error::Vulkan(error)
     }
 }

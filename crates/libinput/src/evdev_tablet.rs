@@ -4,8 +4,10 @@
 // See LICENSES/libinput-MIT.txt.
 //
 // PORT: the accel config with the profile hooks overridden is `NoProfileAccelConfig` (shared with the totem).
-// PORT: libwacom is not ported (rule 13): `WacomDevice`/`WacomStylus` are gone and every
-// PORT: `HAVE_LIBWACOM` branch takes its `#else` path (display tablet, not AES, no stylus database).
+// PORT: libwacom is read by the `libwacom` module (its data files, no C library): `WacomDevice` answers
+// PORT: `is_reversible`, the integration flags and the AES styli of `tablet_init`, and `WacomStylus` the buttons,
+// PORT: axes and eraser of a tool. Without data files every `HAVE_LIBWACOM` branch behaves as upstream does
+// PORT: without libwacom (display tablet, not AES, reversible, tools take what the tablet has).
 // PORT: `struct tablet_dispatch` is `TabletDispatch`, shared as `Sp<TabletDispatch>`; its plain data
 // PORT: lives in `state: Mut<TabletState>`. The dispatch vtable (`tablet_interface`) is the
 // PORT: `EvdevDispatch` impl of `TabletDispatch`, which forwards to the inherent methods `process`,
@@ -50,6 +52,11 @@ use crate::libinput_private::{
     pressure_offset_from_absinfo, pressure_offset_from_double, pressure_offset_to_absinfo,
 };
 use crate::libinput_private::{Libinput, PhysCoords, PhysRect};
+use crate::libwacom::{
+    AES_STYLUS_ID, WACOM_AXIS_TYPE_DISTANCE, WACOM_AXIS_TYPE_PRESSURE, WACOM_AXIS_TYPE_ROTATION_Z,
+    WACOM_AXIS_TYPE_SLIDER, WACOM_AXIS_TYPE_TILT, WacomDatabase, WacomDevice, WacomEraserType,
+    WacomStylus, WacomStylusType,
+};
 use crate::quirks::{Quirk, quirks_get_bool, quirks_get_range};
 use crate::timer::libinput_now;
 use crate::util_bits::{
@@ -1639,16 +1646,92 @@ impl TabletDispatch {
     }
 
     fn copy_button_cap(&self, device: &EvdevDevice, tool: &LibinputTabletTool, button: u32) {
-        if device.ev_has_event_code(EV_KEY, button) {
+        if button <= crate::libinput_private::KEY_MAX && device.ev_has_event_code(EV_KEY, button) {
             set_bit(&mut tool.buttons.borrow_mut()[..], button as usize);
         }
     }
 
-    fn tool_set_bits(&self, device: &EvdevDevice, tool: &LibinputTabletTool) {
+    /// `tool_set_bits_from_libwacom`: the buttons and axes the stylus has, out of what the tablet has. Returns
+    /// false without a stylus.
+    fn tool_set_bits_from_libwacom(
+        &self,
+        device: &EvdevDevice,
+        tool: &LibinputTabletTool,
+        s: Option<&WacomStylus>,
+    ) -> bool {
+        let Some(s) = s else {
+            return false;
+        };
+
+        let type_ = s.type_();
+        let num_buttons = s.num_buttons();
+        if type_ == WacomStylusType::Puck {
+            // PORT: the count comes from a data file; the parser keeps it within a few dozen.
+            for code in BTN_LEFT
+                ..BTN_LEFT + num_buttons.clamp(0, crate::libwacom::MAX_STYLUS_BUTTONS) as u32
+            {
+                self.copy_button_cap(device, tool, code);
+            }
+        } else {
+            if num_buttons >= 3 {
+                self.copy_button_cap(device, tool, BTN_STYLUS3);
+            }
+            if num_buttons >= 2 {
+                self.copy_button_cap(device, tool, BTN_STYLUS2);
+            }
+            if num_buttons >= 1 {
+                self.copy_button_cap(device, tool, BTN_STYLUS);
+            }
+        }
+
+        if s.has_wheel() {
+            self.copy_axis_cap(tool, Axis::RelWheel);
+        }
+
+        let axes = s.axes();
+
+        if axes & WACOM_AXIS_TYPE_TILT != 0 {
+            // tilt on the puck is converted to rotation
+            if type_ == WacomStylusType::Puck {
+                set_bit(
+                    &mut tool.axis_caps.borrow_mut()[..],
+                    Axis::RotationZ as usize,
+                );
+            } else {
+                self.copy_axis_cap(tool, Axis::TiltX);
+                self.copy_axis_cap(tool, Axis::TiltY);
+            }
+        }
+        if axes & WACOM_AXIS_TYPE_ROTATION_Z != 0 {
+            self.copy_axis_cap(tool, Axis::RotationZ);
+        }
+        if axes & WACOM_AXIS_TYPE_DISTANCE != 0 {
+            self.copy_axis_cap(tool, Axis::Distance);
+        }
+        if axes & WACOM_AXIS_TYPE_SLIDER != 0 {
+            self.copy_axis_cap(tool, Axis::Slider);
+        }
+        if axes & WACOM_AXIS_TYPE_PRESSURE != 0 {
+            self.copy_axis_cap(tool, Axis::Pressure);
+        }
+
+        true
+    }
+
+    fn tool_set_bits(
+        &self,
+        device: &EvdevDevice,
+        tool: &LibinputTabletTool,
+        s: Option<&WacomStylus>,
+    ) {
         let type_ = tool.type_;
 
         self.copy_axis_cap(tool, Axis::X);
         self.copy_axis_cap(tool, Axis::Y);
+
+        if self.tool_set_bits_from_libwacom(device, tool, s) {
+            return;
+        }
 
         // If we don't have libwacom, we simply copy any axis we have on the
         // tablet onto the tool. Except we know that mice only have rotation
@@ -1778,7 +1861,7 @@ impl TabletDispatch {
         self.apply_pressure_range_configuration(device, tool, true);
     }
 
-    fn tool_init_eraser_button(&self, tool: &LibinputTabletTool) {
+    fn tool_init_eraser_button(&self, tool: &LibinputTabletTool, s: Option<&WacomStylus>) {
         // We provide an eraser button config if:
         // - the tool is a pen
         // - we don't know about the stylus (that's a good indication the
@@ -1789,6 +1872,16 @@ impl TabletDispatch {
         // Because those are the only tools where the eraser button may
         // get changed to a real button (by udev-hid-bpf).
         if libinput_tablet_tool_get_type(tool) != LibinputTabletToolType::Pen {
+            return;
+        }
+
+        // libwacom's API is a bit terrible here:
+        // - has_eraser is true on styli that have a separate eraser, all
+        //   those are INVERT so we can exclude them
+        // - get_eraser_type() returns something on actual eraser tools
+        //   but we don't have any separate erasers with buttons so
+        //   we only need to exclude INVERT
+        if s.is_some_and(|s| s.has_eraser() && s.eraser_type() == WacomEraserType::Invert) {
             return;
         }
 
@@ -1844,9 +1937,12 @@ impl TabletDispatch {
             tool
         });
 
+        let stylus =
+            crate::libwacom::libinput_libwacom_stylus(&tablet_libinput_context(device), tool_id);
+
         self.tool_init_pressure_thresholds(device, &tool);
-        self.tool_set_bits(device, &tool);
-        self.tool_init_eraser_button(&tool);
+        self.tool_set_bits(device, &tool, stylus.as_deref());
+        self.tool_init_eraser_button(&tool, stylus.as_deref());
 
         tool
     }
@@ -3216,6 +3312,37 @@ fn tablet_init_accel(device: &EvdevDevice) -> i32 {
     device.dev_init_tablet_accel(x.resolution, y.resolution)
 }
 
+fn tablet_init_left_handed(device: &EvdevDevice, wacom: Option<&Rc<WacomDevice>>) {
+    // Without a libwacom entry the device is assumed to be reversible.
+    let has_left_handed = wacom.is_none_or(|w| w.is_reversible());
+
+    if has_left_handed {
+        device.dev_init_left_handed(tablet_change_to_left_handed);
+    }
+}
+
+fn tablet_is_display_tablet(wacom: Option<&Rc<WacomDevice>>) -> bool {
+    wacom.is_none_or(|w| w.is_integrated_in_system_or_display())
+}
+
+fn tablet_is_aes(
+    device: &EvdevDevice,
+    wacom: Option<&(Rc<WacomDatabase>, Rc<WacomDevice>)>,
+) -> bool {
+    // Wacom-specific check for whether smoothing is required:
+    // libwacom keeps all the AES pens in a single group, so any device
+    // that supports AES pens will list all AES pens. 0x11 is one of the
+    // lenovo pens so we use that as the flag of whether the tablet
+    // is an AES tablet
+    if let Some((db, dev)) = wacom {
+        if device.dev_id_vendor() == VENDOR_ID_WACOM {
+            return db.supports_stylus(dev, AES_STYLUS_ID);
+        }
+    }
+
+    false
+}
+
 fn tablet_init(tablet: &Sp<TabletDispatch>, device: &EvdevDevice) -> i32 {
     tablet.state.borrow_mut().status = TABLET_NONE;
     tablet.state.borrow_mut().current_tool.type_ = None;
@@ -3224,9 +3351,11 @@ fn tablet_init(tablet: &Sp<TabletDispatch>, device: &EvdevDevice) -> i32 {
         return -1;
     }
 
-    let is_aes = false; // PORT: needs libwacom
+    let wacom = crate::libwacom::evdev_device_wacom_logged(device);
+
+    let is_aes = tablet_is_aes(device, wacom.as_ref());
     let is_virtual = device.dev_is_virtual();
-    let is_display_tablet = true; // PORT: needs libwacom (`#else` branch)
+    let is_display_tablet = tablet_is_display_tablet(wacom.as_ref().map(|(_, dev)| dev));
 
     if !device.ev_has_event_code(EV_KEY, BTN_TOOL_PEN) {
         device.ev_enable_event_code(EV_KEY, BTN_TOOL_PEN);
@@ -3250,7 +3379,7 @@ fn tablet_init(tablet: &Sp<TabletDispatch>, device: &EvdevDevice) -> i32 {
     }
 
     device.dev_init_sendevents(&**tablet);
-    device.dev_init_left_handed(tablet_change_to_left_handed); // PORT: libwacom `is_reversible` is true without libwacom
+    tablet_init_left_handed(device, wacom.as_ref().map(|(_, dev)| dev));
     tablet_init_smoothing(device, tablet, is_aes, is_virtual);
 
     for axis in Axis::X as u32..=LIBINPUT_TABLET_TOOL_AXIS_MAX {

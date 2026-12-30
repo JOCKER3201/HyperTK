@@ -25,6 +25,9 @@
 #![allow(clippy::too_many_arguments, clippy::collapsible_if)]
 
 use super::device_def::*;
+use super::libwacom_data::{
+    litest_apply_libwacom_dirs, litest_extra_udev_properties, litest_udev_name_omitted,
+};
 use super::params::{Parameters, Range, TestParams, litest_range_values};
 use hypertk_evdev::{
     CodeData, EV_ABS, EV_KEY, EV_REL, EV_SW, EV_SYN, Evdev, GrabMode, INPUT_PROP_MAX,
@@ -249,6 +252,21 @@ impl LibinputInterface for EnvInterface {
     fn open_restricted(&self, path: &str, _flags: i32) -> RawFd {
         let sim = self.env.devices.borrow().get(path).map(|f| f.sim.clone());
         let Some(sim) = sim else {
+            // The brightness files of the mode LEDs of a pad (`<sysfs>/inputN::wacom-<group>.<mode>/brightness`), which
+            // a test makes up in a directory of its own (`LIBINPUT_TEST_TABLET_PAD_SYSFS_PATH`), are real files.
+            if path.contains("::wacom-") {
+                return match std::fs::File::open(path) {
+                    Ok(file) => {
+                        let fd: std::os::fd::OwnedFd = file.into();
+                        let raw = fd.as_raw_fd();
+                        self.env.fds.borrow_mut().insert(raw, fd);
+                        raw
+                    }
+                    Err(e) => -e
+                        .raw_os_error()
+                        .unwrap_or(rustix::io::Errno::NOENT.raw_os_error()),
+                };
+            }
             return -rustix::io::Errno::NOENT.raw_os_error();
         };
         match sim.open() {
@@ -442,6 +460,7 @@ fn litest_context_new(env: &Rc<Env>) -> Ctx {
     if litest_verbose() {
         hypertk_libinput::libinput::libinput_log_set_priority(&li, LibinputLogPriority::Debug);
     }
+    litest_apply_libwacom_dirs(&li);
     litest_setup_quirks(&li, env);
 
     Ctx {
@@ -524,6 +543,7 @@ pub fn litest_create_path_context(
     let interface = interface.unwrap_or_else(|| litest_interface(env));
     let li = libinput_path_create_context_with_udev(interface, user_data, env.udev.clone())
         .expect("libinput context");
+    litest_apply_libwacom_dirs(&li);
     litest_setup_quirks(&li, env);
     li
 }
@@ -788,10 +808,15 @@ fn write_sysfs(env: &Env, desc: &Evdev) -> (u32, PathBuf) {
     );
     std::fs::write(
         input_path.join("uevent"),
-        format!(
-            "PRODUCT={product}\nNAME=\"{}\"\nPHYS=\"\"\nUNIQ=\"\"\n",
-            desc.get_name()
-        ),
+        if litest_udev_name_omitted() {
+            // a parent that has no `NAME`, which no real kernel does
+            format!("PRODUCT={product}\nPHYS=\"\"\nUNIQ=\"\"\n")
+        } else {
+            format!(
+                "PRODUCT={product}\nNAME=\"{}\"\nPHYS=\"\"\nUNIQ=\"\"\n",
+                desc.get_name()
+            )
+        },
     )
     .unwrap();
     std::fs::write(input_path.join("name"), format!("{}\n", desc.get_name())).unwrap();
@@ -900,6 +925,9 @@ fn write_event_uevent(
         uevent.push_str(&format!("{k}={v}\n"));
     }
     for (k, v) in extra {
+        uevent.push_str(&format!("{k}={v}\n"));
+    }
+    for (k, v) in litest_extra_udev_properties() {
         uevent.push_str(&format!("{k}={v}\n"));
     }
     // litest_install_model_quirks: `KERNELS=="*input*", ATTRS{name}=="litest *", ENV{LIBINPUT_TEST_DEVICE}="1"`

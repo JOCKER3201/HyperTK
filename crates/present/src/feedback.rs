@@ -17,10 +17,10 @@ use std::io;
 use std::os::fd::{AsFd, OwnedFd};
 use std::rc::Rc;
 
-use hypertk_vk::DrmNode;
-use hypertk_vk::format::DRM_FORMAT_MOD_INVALID;
+use hyperwm_vulkan::DrmNode;
 
 use crate::DmabufFormat;
+use crate::drm::DRM_FORMAT_MOD_INVALID;
 
 /// `ZWP_LINUX_DMABUF_FEEDBACK_V1_TRANCHE_FLAGS_SCANOUT`.
 pub(crate) const TRANCHE_FLAG_SCANOUT: u32 = 1;
@@ -292,7 +292,7 @@ pub(crate) fn choose_format(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use hypertk_vk::format::{DRM_FORMAT_MOD_LINEAR, fourcc};
+    use crate::drm::{DRM_FORMAT_MOD_LINEAR, fourcc};
 
     const NV_MOD: u64 = 0x0300_0000_0060_6014;
 
@@ -365,10 +365,7 @@ mod tests {
 
     #[test]
     fn feedback_flow_builds_tranches() {
-        let node = DrmNode {
-            major: 226,
-            minor: 128,
-        };
+        let node = DrmNode::from_major_minor(226, 128);
         let mut builder = FeedbackBuilder::default();
         assert!(!builder.current().is_valid());
         feed(

@@ -1,0 +1,10 @@
+[Device]
+Name=Fixture conflict A
+DeviceMatch=usb|056a|0027
+Class=Intuos5
+IntegratedIn=
+Styli=@intuos5;
+
+[Features]
+Stylus=true
+Reversible=false

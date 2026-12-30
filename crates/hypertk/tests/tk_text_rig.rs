@@ -1,14 +1,14 @@
 // HyperTK integration test, no upstream counterpart.
 //
-// Group D in the test rig (labwc headless with Hyprland nested in it;
+// Group D in the test rig (labwc headless with HyperWM nested in it;
 // `cargo xtask rig run -- cargo test -p hypertk --test tk_text_rig --
 // --ignored`): a layer window with exclusive keyboard interactivity holds
 // a focused `TextInput`; `hypertk-keyboard` types into it through
 // `zwp_virtual_keyboard_v1`, so the text travels the whole path: the
 // virtual keyboard's keymap (xkeyboard-config's `us` and `pl`, compiled by
-// hyperwm-xkb in the helper), Hyprland forwarding it as
+// hyperwm-xkb in the helper), HyperWM forwarding it as
 // `wl_keyboard.keymap`, the seat compiling it again, keysyms and text,
-// AltGr levels, key bindings, then the clipboard through Hyprland's data
+// AltGr levels, key bindings, then the clipboard through HyperWM's data
 // device (copy and paste within the field).
 //
 // `hypertk-keyboard`: `$HYPERTK_KEYBOARD`, else found in the target

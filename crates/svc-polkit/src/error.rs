@@ -10,8 +10,8 @@ pub enum Error {
     /// (`org.freedesktop.PolicyKit1.Error.Failed`, `...Cancelled`,
     /// `...NotSupported`, `...NotAuthorized`).
     Dbus(hypertk_dbus::Error),
-    /// No session id: none given, `XDG_SESSION_ID` unset and logind does not
-    /// know this process's session.
+    /// No session id: none given, logind does not know this process's
+    /// session and `XDG_SESSION_ID` is unset.
     NoSession,
     /// polkitd is not on the bus.
     Unavailable,

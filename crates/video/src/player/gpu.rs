@@ -2,7 +2,7 @@
 // video device (semaphores, sync files, buffers, dmabuf imports), written
 // from the Vulkan specification (VK_KHR_external_semaphore_fd,
 // VK_EXT_external_memory_dma_buf, VK_EXT_image_drm_format_modifier).
-// hypertk-vk has the same for the main context; the video device is a
+// hyperwm-vulkan has the same for the main context; the video device is a
 // second `VkDevice`, so the player keeps its own. Owner: video-player.
 //! Video-device resources of the player: timeline and binary semaphores,
 //! sync-file import and export, buffers, and conversion targets imported
@@ -10,8 +10,8 @@
 
 use std::os::fd::{AsRawFd, FromRawFd, IntoRawFd, OwnedFd};
 
-use hypertk_vk::format::DRM_FORMAT_MOD_LINEAR;
-use hypertk_vk::{Dmabuf, vk};
+use hypertk_present::drm::DRM_FORMAT_MOD_LINEAR;
+use hyperwm_vulkan::{Dmabuf, vk};
 
 use crate::decode::VideoDevice;
 use crate::error::Error;

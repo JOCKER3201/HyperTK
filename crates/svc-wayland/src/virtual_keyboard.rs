@@ -66,8 +66,8 @@
 //! connection failed; keys still down are released before the keyboard's
 //! `destroy` (as when it is dropped) while the connection works. A compositor that refuses the client answers
 //! `create_virtual_keyboard` with the `unauthorized` protocol error, which
-//! ends the connection (Hyprland allows it unless its permission system
-//! denies the client).
+//! ends the connection (HyperWM's `protocols/virtual_keyboard.rs` has no
+//! such check, so it does not send it).
 
 mod keymap;
 

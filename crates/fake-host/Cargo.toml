@@ -1,0 +1,22 @@
+[package]
+name = "hypertk-fake-host"
+description = "A fake HyperWM for HyperTK's tests: hyperwm-embed's Host on a real hyperwm-vulkan device that composes the shell's elements, records host calls and drives events, input and frames"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+# The contract the fake implements.
+hyperwm-embed.workspace = true
+# The device it creates and shares with the shell (lavapipe unless HYPERTK_TEST_REAL_GPU=1), and its compositing.
+hyperwm-vulkan.workspace = true
+ash.workspace = true
+log.workspace = true
+
+[[test]]
+name = "host"
+# The fake host's cases run one after another in `main` (lavapipe is selected
+# before any thread starts).
+harness = false

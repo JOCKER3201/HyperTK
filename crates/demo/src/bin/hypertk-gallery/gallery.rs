@@ -43,7 +43,7 @@ use hypertk::{
     Rectangle, TapHandler, Text, TextInput, VAlign, VecModel, effect, untracked,
 };
 use hypertk_svc_desktop::{Applications, ApplicationsOptions};
-use hypertk_svc_hyprland::{Change, ConnectionState, Hyprland};
+use hypertk_svc_hyperwm::{Change, ConnectionState, Hyperwm};
 
 use crate::theme::{Palette, color, hex};
 
@@ -260,25 +260,25 @@ pub fn build(
     keep.push(Box::new(
         active_workspace.on_change(|n| log::info!("workspace: active {n}")),
     ));
-    match Hyprland::connect(&app.event_loop()) {
-        Ok(hyprland) => {
+    match Hyperwm::connect(&app.event_loop()) {
+        Ok(hyperwm) => {
             let update = {
-                let (hyprland, active) = (hyprland.clone(), active_workspace.clone());
+                let (hyperwm, active) = (hyperwm.clone(), active_workspace.clone());
                 move || {
-                    let id = hyprland.active_workspace().and_then(|w| w.id).unwrap_or(0);
+                    let id = hyperwm.active_workspace().and_then(|w| w.id).unwrap_or(0);
                     active.set(id);
                 }
             };
-            let subscription = hyprland.subscribe(move |change| match change {
+            let subscription = hyperwm.subscribe(move |change| match change {
                 Change::Connection(ConnectionState::Connected)
                 | Change::Monitors
                 | Change::Workspaces
                 | Change::FocusedMonitor => update(),
-                Change::Connection(state) => log::info!("hyprland: {state:?}"),
+                Change::Connection(state) => log::info!("HyperWM: {state:?}"),
                 _ => {}
             });
             keep.push(Box::new(subscription));
-            keep.push(Box::new(hyprland));
+            keep.push(Box::new(hyperwm));
         }
         Err(error) => log::warn!("no workspace indicator: {error}"),
     }

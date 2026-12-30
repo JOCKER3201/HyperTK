@@ -1682,6 +1682,8 @@ pub fn libinput_init(
         dispatch_time: Mut::new(Usec(0)),
         quirks_initialized: Mut::new(false),
         quirks: Mut::new(None),
+        libwacom: Mut::new(None),
+        libwacom_dirs: Mut::new(None),
         plugin_system: libinput_plugin_system_init(),
         take_time_snapshot: Mut::new(0),
     });
@@ -4233,7 +4235,7 @@ pub fn libinput_device_config_rotation_get_default_angle(device: &EvdevDevice) -
 }
 
 // tablet unit: the tablet tool event accessors and the `libinput_tablet_tool_*` API of libinput.c
-// (append-only block; libwacom is not ported, so `libinput_tablet_tool_get_name` always returns `None`).
+// (append-only block).
 
 use crate::util_bits::{bit_is_set, bitmask_as_u32};
 use crate::util_input_event::absinfo_scale_axis;
@@ -4578,9 +4580,17 @@ pub fn libinput_tablet_tool_get_tool_id(tool: &LibinputTabletTool) -> u32 {
     tool.tool_id
 }
 
-/// PORT: without libwacom there is no stylus database, so this is `NULL` upstream's `#else` branch.
-pub fn libinput_tablet_tool_get_name(_tool: &LibinputTabletTool) -> Option<String> {
-    None
+/// `libinput_tablet_tool_get_name`: the name libwacom has for the tool, `None` for a tool it does not know and for
+/// a generic stylus, which cannot be told apart by its tool id. Without libwacom data every tool has no name.
+pub fn libinput_tablet_tool_get_name(tool: &LibinputTabletTool) -> Option<String> {
+    let device = tool.last_device.get().try_pin()?;
+    let seat = device.base.seat.try_pin()?;
+    let libinput = libinput_seat_get_context(&seat).try_pin()?;
+    let stylus = crate::libwacom::libinput_libwacom_stylus(&libinput, tool.tool_id)?;
+    if stylus.is_generic() {
+        return None;
+    }
+    Some(stylus.name().to_owned())
 }
 
 pub fn libinput_tablet_tool_is_unique(tool: &LibinputTabletTool) -> i32 {

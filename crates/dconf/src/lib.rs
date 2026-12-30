@@ -13,7 +13,6 @@
 //! * [`service`]: the writer service (`hypertk-dconf-service`);
 //! * [`schema`] and [`Settings`]: `.gschema.xml` parsing, compilation to
 //!   `gschemas.compiled`, typed access;
-//! * [`migrate`]: the one-way migration from the old settings files.
 //!
 //! No event loop of its own on the caller's thread, no UI dependency, so
 //! HyperWM can use it with its own loop.
@@ -23,7 +22,6 @@
 pub mod changeset;
 pub mod client;
 pub mod engine;
-pub mod migrate;
 pub mod paths;
 pub mod profile;
 pub mod schema;

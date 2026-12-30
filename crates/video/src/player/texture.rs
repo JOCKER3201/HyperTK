@@ -3,10 +3,10 @@
 // device). Owner: video-player.
 //! The scene texture output of a player (module docs of `player`).
 
+use hypertk_present::drm::{DRM_FORMAT_MOD_LINEAR, fourcc};
 use hypertk_render::ExternalTextureOptions;
 use hypertk_scene::{BufferTransform, LiveFrame};
-use hypertk_vk::format::DRM_FORMAT_MOD_LINEAR;
-use hypertk_vk::{Image, ImageDesc, vk};
+use hyperwm_vulkan::{Image, vk};
 
 use crate::error::Error;
 use crate::player::VideoContext;
@@ -17,6 +17,8 @@ use crate::player::gpu::TargetImage;
 const RING: usize = 3;
 /// The ring's format.
 const FORMAT: vk::Format = vk::Format::R8G8B8A8_UNORM;
+/// The DRM format of [`FORMAT`] (dmabufs name the byte order as words).
+const FOURCC: u32 = fourcc::ABGR8888;
 
 /// One image of the ring.
 struct RingImage {
@@ -111,10 +113,7 @@ impl TextureOutput {
         }
         let usage = vk::ImageUsageFlags::SAMPLED | vk::ImageUsageFlags::COLOR_ATTACHMENT;
         let mut modifiers: Vec<u64> = vulkan
-            .format_modifiers(
-                FORMAT,
-                vk::FormatFeatureFlags2::SAMPLED_IMAGE | vk::FormatFeatureFlags2::COLOR_ATTACHMENT,
-            )
+            .format_modifiers(FOURCC, usage)
             .iter()
             .map(|m| m.modifier)
             .collect();
@@ -122,19 +121,7 @@ impl TextureOutput {
             modifiers.push(DRM_FORMAT_MOD_LINEAR);
         }
         for _ in 0..RING {
-            let image = Image::new(
-                vulkan,
-                &ImageDesc {
-                    width: size.0,
-                    height: size.1,
-                    format: FORMAT,
-                    usage,
-                    modifiers: modifiers.clone(),
-                    exportable: true,
-                    host_visible: false,
-                    mip_levels: 1,
-                },
-            )?;
+            let image = Image::new_exportable(vulkan, size.0, size.1, FOURCC, &modifiers, usage)?;
             let dmabuf = image.export_dmabuf()?;
             let target = TargetImage::import(&device, &dmabuf, FORMAT)?;
             let texture = match ctx.inner.renderer.borrow_mut().import_external_texture(

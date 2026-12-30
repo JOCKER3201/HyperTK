@@ -21,7 +21,7 @@ use hypertk_video::decode::{
 };
 use hypertk_video::types::{ChromaFormat, StreamFormat, TimeBase, TrackInfo};
 use hypertk_video::{Codec, DecodeError};
-use hypertk_vk::{Context, vk};
+use hyperwm_vulkan::{Context, vk};
 
 use decode_support::{Case, VulkaninfoProfile, run_cases};
 

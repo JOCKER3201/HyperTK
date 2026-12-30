@@ -14,7 +14,7 @@ use ash::vk::native::{
     StdVideoH264HrdParameters, StdVideoH264PictureParameterSet, StdVideoH264ScalingLists,
     StdVideoH264SequenceParameterSet, StdVideoH264SequenceParameterSetVui,
 };
-use hypertk_vk::ash;
+use hyperwm_vulkan::ash;
 
 use crate::bitstream::reader::{BitReader, invalid, plain_std, zeroed};
 use crate::bitstream::sei::{self, Payload};

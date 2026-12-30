@@ -13,7 +13,8 @@ hypertk-image.workspace = true
 hypertk-protocols.workspace = true
 hypertk-render.workspace = true
 hypertk-scene.workspace = true
-hypertk-vk.workspace = true
+# The Vulkan core HyperTK shares with the compositor (docs/EMBEDDED.md section 3).
+hyperwm-vulkan.workspace = true
 hypertk-wayland-client.workspace = true
 hyperwm-utils.workspace = true
 log.workspace = true
@@ -29,7 +30,7 @@ hypertk = { workspace = true, features = ["testing"] }
 hyperwm-wayland-server.workspace = true
 
 # The GPU test of external textures: lavapipe must be chosen while the process
-# is single-threaded (`hypertk_vk::testing::use_lavapipe`).
+# is single-threaded (`hypertk_render::testing::select_driver`).
 [[test]]
 name = "capture_gpu"
 harness = false

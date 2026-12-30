@@ -19,7 +19,7 @@ hypertk-svc-desktop.workspace = true
 # The services window's backlights (read only).
 hypertk-svc-hardware.workspace = true
 # The gallery's workspace indicator.
-hypertk-svc-hyprland.workspace = true
+hypertk-svc-hyperwm.workspace = true
 # The services window: notifications, tray, media player, battery.
 hypertk-svc-system.workspace = true
 # The services window: toplevels, live thumbnails, idle, clipboard.
@@ -35,7 +35,7 @@ hypertk-shaders = { workspace = true, features = ["compiler"] }
 # The end-to-end tests start the nested compositor and read screenshots.
 hypertk-xtask = { path = "../../xtask" }
 png.workspace = true
-# The gallery's test reads `hyprctl -j` output.
+# The gallery's test reads `hyperctl -j` output.
 serde_json.workspace = true
 # The gallery's accessibility test acts as an assistive technology on the
 # AT-SPI bus; the services test serves fake D-Bus services (a tray item, a

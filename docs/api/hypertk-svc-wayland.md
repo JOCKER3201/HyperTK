@@ -21,7 +21,7 @@ batch 6.
 Dependencies (final for batch 3; `crates/svc-wayland/Cargo.toml` belongs to
 the contract phase, a missing dependency is reported, not added):
 `hypertk-core`, `hypertk-wayland-client`, `hypertk-protocols`,
-`hyperwm-utils`, `hypertk-vk`, `hypertk-render`, `hypertk-scene`,
+`hyperwm-utils`, `hyperwm-vulkan`, `hypertk-render`, `hypertk-scene`,
 `hypertk-image`, `png`, `rustix`, `futures-lite`, `log`; dev:
 `hypertk` (feature `testing`), `hyperwm-wayland-server`. No dependency on
 the `hypertk` crate outside tests. `unsafe` only for `mmap` of `wl_shm`
@@ -86,34 +86,33 @@ dependency order (`client_roundtrip` green; licences in `LICENSES/` and
 | `ext_foreign_toplevel_list_v1` | `ext-foreign-toplevel-list-v1.xml` | wayland-protocols `staging/` | `1` |
 | `ext_image_capture_source_v1` | `ext-image-capture-source-v1.xml` | wayland-protocols `staging/` | output and toplevel source managers `1` |
 | `ext_image_copy_capture_v1` | `ext-image-copy-capture-v1.xml` | wayland-protocols `staging/` | `1` |
-| `hyprland_toplevel_export_v1` | `hyprland-toplevel-export-v1.xml` | hyprland-protocols (BSD-3-Clause) | `1..=2` |
+| `hyperwm_toplevel_export_v1` | `hyperwm-toplevel-export-v1.xml` | HyperWM's copy of hyprland-protocols' file (BSD-3-Clause) | `1..=2` |
 | `wlr_screencopy_unstable_v1` | `wlr-screencopy-unstable-v1.xml` | Hyprland 0.57.2 `protocols/` (MIT) | `1..=3` |
 | `ext_idle_notify_v1` | `ext-idle-notify-v1.xml` | wayland-protocols `staging/` | `1..=2` |
 | `idle_inhibit_unstable_v1` | `idle-inhibit-unstable-v1.xml` | wayland-protocols `unstable/` | `1` |
 | `wlr_gamma_control_unstable_v1` | `wlr-gamma-control-unstable-v1.xml` | Hyprland 0.57.2 `protocols/` (HPND-sell-variant) | `1` |
-| `hyprland_ctm_control_v1` | `hyprland-ctm-control-v1.xml` | hyprland-protocols (BSD-3-Clause; the XML is version 1) | `1` |
+| `hyperwm_ctm_control_v1` | `hyperwm-ctm-control-v1.xml` | HyperWM's copy of hyprland-protocols' file (BSD-3-Clause; the XML is version 2, which adds `blocked`) | `1..=2` |
 | `ext_data_control_v1` | `ext-data-control-v1.xml` | wayland-protocols `staging/` | `1` |
 | `wlr_data_control_unstable_v1` | `wlr-data-control-unstable-v1.xml` | Hyprland 0.57.2 `protocols/` (HPND-sell-variant) | `1..=2` |
 
 Already vendored and used: `wayland` (`wl_shm`, `wl_output`, `wl_seat`),
 `linux_dmabuf_v1`, `color_management_v1` (version 2), `xdg_output_unstable_v1`.
-Hyprland 0.57.2 offers (`src/managers/ProtocolManager.cpp`): wlr foreign
+HyperWM offers (`crates/compositor/src/managers/protocol_manager.rs`): wlr foreign
 toplevel 3, ext list 1, toplevel export 2, screencopy 3, image copy capture
 1, idle notify 2, idle inhibit 1, gamma 1, CTM 2, ext data control 1, wlr
 data control 2, color management 1 or 3 (config), linux-dmabuf 5.
 
-Not vendored, so not used: `hyprland-toplevel-mapping-v1` (the window
-address of a foreign toplevel; not in the hyprland-protocols checkout of
-the sources, which is older than Hyprland 0.57.2 needs) and
-`hyprland-ctm-control-v1` version 2 (`blocked`). The Hyprland address of a
-toplevel is reached through its ext identifier instead (section 5).
+Not vendored, so not used: `hyperwm-toplevel-mapping-v1` (the window
+address of a foreign toplevel; HyperWM offers it at version 1) and
+`hyperwm-input-capture-v1` (version 2). The HyperWM address of a toplevel
+is reached through its ext identifier instead (section 5).
 
 ## 4. Live thumbnails across crates
 
 The path of a captured frame, without a CPU copy:
 
 ```text
-svc-wayland Capture ── dmabuf (hypertk-vk Image, exportable) ── Renderer::import_external_texture
+svc-wayland Capture ── dmabuf (hyperwm-vulkan Image, exportable) ── Renderer::import_external_texture
       │ ready: acquire fence = dmabuf_sync::export_sync_file ──▶ Renderer::external_content_changed
       │ publish ──▶ hypertk_scene::LiveTexture::set_frame(LiveFrame { texture, size, transform, serial })
       │                                     │
@@ -122,7 +121,7 @@ svc-wayland Capture ── dmabuf (hypertk-vk Image, exportable) ── Renderer
       │ retire old frame: Renderer::external_release_fence ──▶ wait (add_fd READABLE) ──▶ reuse buffer
 ```
 
-- **`hypertk-vk`: nothing new.** Existing items suffice:
+- **`hyperwm-vulkan` (formerly `hypertk-vk`): nothing new.** Existing items suffice:
   `Image::new(ImageDesc { exportable: true, modifiers, usage: SAMPLED, .. })`,
   `Image::export_dmabuf`, `Context::supports_dmabuf_image`,
   `Context::format_modifiers`, `format::format_info`,
@@ -162,15 +161,15 @@ svc-wayland Capture ── dmabuf (hypertk-vk Image, exportable) ── Renderer
 **Toplevels.**
 - `Toplevels::new` binds; the first `done` of each handle announces it.
   States: the `state` array of `u32` (`maximized` 0, `minimized` 1,
-  `activated` 2, `fullscreen` 3, the XML's enum). Hyprland 0.57.2 sends
+  `activated` 2, `fullscreen` 3, the XML's enum). HyperWM sends
   `maximized` for a fullscreen window in maximised mode (its
-  `ForeignToplevelWlr.cpp`).
-- Pairing with the ext list: Hyprland sends the ext handle's identifier
-  as the window's `stableId` in hex (`ForeignToplevel.cpp`), the same
-  string `j/clients` reports as `stableId` (svc-hyprland's `Client`), so the
-  shell joins a `Toplevel` to a Hyprland client by
-  `identifier == client.stable_id` and captures by Hyprland address with
-  `CaptureSource::HyprlandWindow` when it starts from a client.
+  `protocols/foreign_toplevel_wlr.rs`).
+- Pairing with the ext list: HyperWM sends the ext handle's identifier
+  as the window's `stableId` in hex (`protocols/foreign_toplevel.rs`), the same
+  string `j/clients` reports as `stableId` (svc-hyperwm's `Client`), so the
+  shell joins a `Toplevel` to a HyperWM client by
+  `identifier == client.stable_id` and captures by HyperWM address with
+  `CaptureSource::HyperwmWindow` when it starts from a client.
 - `Toplevel::outputs` are `Proxy`s of the App's connection; the shell maps
   them to `hypertk::Screen`s by comparing with `screen.wl_output()`'s
   proxy.
@@ -190,12 +189,16 @@ stop reasons. Additional rules:
 **Screenshots and the colour picker**: `screenshot.rs` module docs.
 Region capture prefers wlr-screencopy `capture_output_region`; otherwise
 the full output through ext-image-copy-capture, cropped with the output's
-logical size from `zxdg_output_v1` (bound by `Capture::new`).
+logical size from `zxdg_output_v1` (bound by `Capture::new`). The pixels
+keep the compositor's capture encoding: HyperWM and Hyprland capture in sRGB
+(an HDR output is tonemapped to sRGB SDR, 203 cd/m² at sRGB white; SDR content
+is captured exactly), so a screenshot of an HDR output is not PQ and must not
+be tagged or converted by the output's colour description.
 
 **Output colours**: `color.rs` module docs; one `OutputColor` per watched
 output; descriptions replace each other at `done`.
 
-**Idle**: `idle.rs` module docs. A watch's first state is active; Hyprland
+**Idle**: `idle.rs` module docs. A watch's first state is active; HyperWM
 sends `idled` once the timeout passed without input, `resumed` on input.
 
 **Gamma**: `gamma.rs` module docs (the DankMaterialShell port). The ramp
@@ -205,7 +208,13 @@ file is a memfd (`MFD_CLOEXEC | MFD_ALLOW_SEALING`), written fully, sealed
 `gamma_size` above it is refused (the control is destroyed and `Failed`,
 a warning is logged, `set` answers `Error::Invalid` naming the size).
 
-**CTM**: `ctm.rs` module docs (Hyprland 0.57.2's rules).
+**CTM**: `ctm.rs` module docs (HyperWM's rules,
+`crates/compositor/src/protocols/ctm_control.rs`). The manager is bound at
+`1..=2`. Only the first manager bound by any client works; HyperWM sends
+`blocked` (version 2) to a later one, and `CtmControl` logs it at info,
+destroys the manager and answers `Error::Gone` to every later `set` (and
+logs the reason at debug for `commit`). A manager bound at version 1 is
+silently ignored by HyperWM with no event, so it cannot know.
 
 **Clipboard**: `clipboard.rs` module docs. ext-data-control is preferred;
 the wlr protocol has the same requests and events (primary selection from
@@ -224,9 +233,10 @@ version 2).
   or `Connection::dispatch` with timeouts). Each agent writes its own fakes
   (no shared test files). Watchdog on every test.
 - **Expected values**: the protocol XMLs' descriptions (event order,
-  enum values, units); Hyprland 0.57.2's sources for its behaviour
+  enum values, units); HyperWM's sources for its behaviour
   (identifier = `stableId` hex; one gamma client per output; CTM rules;
-  `ready` sent after the copy's GPU work completed, `ScreenshareFrame.cpp`);
+  `ready` sent after the copy's GPU work completed,
+  `managers/screenshare/screenshare_frame.rs`);
   wlroots 0.20.2 `util/box.c` for buffer transforms; `drm_fourcc.h` and
   `wl_shm` format definitions for pixel layouts; the gamma values below.
 - **svc-wayland-capture**:
@@ -244,10 +254,10 @@ version 2).
     `transform(6)` (flipped 180) and `ready`; the `LiveTexture` gets a frame
     of size (4, 2) with `BufferTransform::Flipped180`; `failed(stopped)` and
     session `stopped` give `StopReason::SourceGone`; demand 0 sends no
-    `capture`. The same through a fake hyprland-toplevel-export (`buffer`,
+    `capture`. The same through a fake hyperwm-toplevel-export (`buffer`,
     `buffer_done`, `copy`, `flags(y_invert)`, `ready`). Without a renderer
     at hand the shm path is checked through a headless `Renderer` on
-    lavapipe (`hypertk_vk::testing::use_lavapipe`, "skipped" without it):
+    lavapipe (`hypertk_render::testing::select_driver`, "skipped" without it):
     the texture's pixels read back with `render_to_pixels` of a scene with
     the frame's image node equal the fake's pixels with alpha 255.
   - screenshots: the fake's pixels converted upright (each of the eight
@@ -279,7 +289,7 @@ version 2).
     `--instance svc-wayland-capture`): an `App` with a `ToplevelWindow`
     titled `capture-test`; it appears in `Toplevels` with the App's app
     id, `activated`; its identifier equals the `stableId` of the matching
-    `hyprctl -j clients` entry; a live capture of it (dmabuf on the real
+    `hyperctl -j clients` entry; a live capture of it (dmabuf on the real
     GPU) publishes frames whose size equals the window's buffer size; a
     screenshot of the output and `pick_color` of a pixel of the window's
     known colour equal it within 1/255; output colour description present
@@ -360,20 +370,20 @@ the one of the stubs; the additions are additive).
   the rig: a `honor_inhibitors` watch turned idle although an inhibitor on
   the mapped layer surface existed (reproduced several times). Made 500 ms
   after the first frame, the inhibitor works for layer surfaces of every
-  layer and for a toplevel. Hyprland 0.57.2's `recheckIdleInhibitorStatus`
+  layer and for a toplevel. HyperWM's recheck of the idle inhibitors
   looks at the surface's view when the inhibitor is created (and on focus and
   window changes) and requires a non-zero alpha; the likely cause is the
   fade-in still being at 0, which was not verified. The shell's Keep awake
   window is up long before it is used; code that creates window and
   inhibitor together should create the inhibitor after the window has been
   visible for a moment.
-- **Gamma in the nested rig**: Hyprland 0.57.2 answers `failed` to
+- **Gamma in the nested rig**: HyperWM answers `failed` to
   `get_gamma_control` on the rig's outputs (the nested and headless backends
   have no gamma ramp), so `GammaState::Failed` is what the rig test sees and
   prints "skipped". A second control on the same output is `Failed` as well.
   The ramp-writing path is covered by the fake-compositor tests.
 - **CTM in the nested rig**: `set_ctm_for_output`, `commit`, a reset and
-  destroying the manager are accepted by the nested Hyprland without a
+  destroying the manager are accepted by the nested HyperWM without a
   protocol error (a roundtrip after each succeeds). Whether the matrices
   change the picture on the headless backend is not checked.
 - **Clipboard**: the services need the thread's `hypertk_core::EventLoop` for
@@ -385,7 +395,7 @@ the one of the stubs; the additions are additive).
   of a cancelled source, of a failed gamma control or of a finished device)
   goes out with the loop's next flush, because the proxy is only released
   after its own handler returns. ext-data-control's primary selection works in
-  the rig (Hyprland 0.57.2, ext version 1).
+  the rig (HyperWM, ext version 1).
 - **Output arguments** (`GammaManager::control`, `CtmControl::set`): the
   generated requests take a `CcWlOutput`, the services take the caller's
   `Proxy`; they wrap it in a proxy wrapper for the call so that the caller's
@@ -426,10 +436,10 @@ are the stubs'; `hypertk-scene`'s `live.rs` is unchanged.
   node (a software rasteriser cannot be the compositor's device; lavapipe in
   the rig captures over `wl_shm`). `zwp_linux_dmabuf_v1` is bound at exactly
   version 3: its `modifier` events give the modifiers for
-  hyprland-toplevel-export and wlr-screencopy, which name none (none known:
+  hyperwm-toplevel-export and wlr-screencopy, which name none (none known:
   `DRM_FORMAT_MOD_LINEAR`); ext-image-copy-capture's own modifier lists are
   used as offered. A capture falls back to `wl_shm` for good when a dmabuf
-  buffer cannot be made, when hyprland-toplevel-export or wlr-screencopy fail
+  buffer cannot be made, when hyperwm-toplevel-export or wlr-screencopy fail
   the first frame copied into a dmabuf, or when ext-image-copy-capture
   answers `buffer_constraints` to one.
 - **`wl_shm` live captures** use one buffer (copied into the renderer
@@ -440,6 +450,24 @@ are the stubs'; `hypertk-scene`'s `live.rs` is unchanged.
   capture with `StopReason::Error`; `buffer_constraints` more than three times
   in a row with `StopReason::Unsupported`. `LiveCapture::backend` is known
   from the first constraints on.
+- **Frames the compositor never made**: a compositor that creates no
+  hyperwm-toplevel-export frame object when `capture_toplevel` names a
+  window it no longer has (one that closed after the client last heard of
+  it) sends nothing; any request on that id (`destroy` when the capture
+  stops) would be the fatal `invalid object <id>` error. HyperWM is not
+  such a compositor: it creates the frame for an unknown handle (or a
+  kiosk window's) and answers `failed`
+  (`crates/compositor/src/protocols/toplevel_export.rs`), which stops the
+  capture with `StopReason::Refused` before the first frame. The probe
+  below is a safety net against the fatal case that HyperWM does not
+  need; it is kept (one round trip per frame) because the fake in
+  `tests/capture_gpu.rs` exercises it. Each `capture_toplevel`
+  is followed by a `wl_display.sync` on the frame's queue: a frame
+  with no event before its `done` is forgotten on the client side only (its
+  id is never reused, as no `delete_id` comes for it) and the capture stops
+  with `StopReason::SourceGone`; a frame the session drops before the answer
+  is destroyed (or forgotten) when the answer comes, and its events are
+  ignored. `tests/capture_gpu.rs` checks it with a fake that makes no frame.
 - **Wrappers**: requests that name a caller's object (`wl_output`, the ext
   and wlr toplevel handles) take a proxy wrapper that is marked destroyed
   right after the request, so dropping it sends no destructor (a generated
@@ -453,7 +481,7 @@ are the stubs'; `hypertk-scene`'s `live.rs` is unchanged.
 - **Tests**: the fake compositor is `tests/capture_support/`.
   `tests/capture_toplevels.rs` and `tests/capture_color.rs` need no GPU; the
   external-texture case, the `wl_shm` live captures (ext and
-  hyprland-toplevel-export, refusal) and the screenshot cases need a
+  hyperwm-toplevel-export, refusal) and the screenshot cases need a
   renderer and run one after another in `tests/capture_gpu.rs` (`harness =
   false`, lavapipe; `HYPERTK_TEST_REAL_GPU=1` runs them on the machine's
   GPU, where the external image is an exported dmabuf). lavapipe offers no
@@ -462,7 +490,7 @@ are the stubs'; `hypertk-scene`'s `live.rs` is unchanged.
   (instance `svc-wayland-capture`); run with the GPU as the App's device it
   captures into dmabufs (`HYPERTK_LOG=hypertk_svc_wayland=debug` logs each
   buffer), with `VK_DRIVER_FILES` pointing at lavapipe over `wl_shm`. The
-  nested Hyprland describes its outputs with sRGB primaries, no named
+  nested HyperWM describes its outputs with sRGB primaries, no named
   primaries and the compound power 2.4 transfer function.
 
 ## 9. Batch 6: the input method and the virtual keyboard
@@ -493,8 +521,8 @@ there), tests `tests/im_*.rs` with `tests/im_support/`. The lines in
 | `virtual_keyboard_unstable_v1` | `virtual-keyboard-unstable-v1.xml` | vendored in batch 1 (MIT) | manager `1` |
 | `text_input_unstable_v3` | `text-input-unstable-v3.xml` | vendored in batch 1 (HPND-sell-variant) | not bound; its `content_hint`, `content_purpose` and `change_cause` values are what the input method receives |
 
-Hyprland 0.57.2 offers input method manager 1 and virtual keyboard manager
-1 (`src/managers/ProtocolManager.cpp`). Not implemented: the keyboard grab
+HyperWM offers input method manager 1 and virtual keyboard manager
+1 (`crates/compositor/src/managers/protocol_manager.rs`). Not implemented: the keyboard grab
 (`zwp_input_method_keyboard_grab_v2`; the on-screen keyboard does not
 need it).
 
@@ -644,7 +672,7 @@ deviate:
   `input_method` (the protocol: the values are applied and set back to
   their initial values on the next `done`), so a `done` without them
   applies those initial values; the activation and the content type stay
-  until changed. Hyprland re-sends both at every update, so there nothing
+  until changed. HyperWM re-sends both at every update, so there nothing
   changes; a compositor that sends them once is followed exactly.
 - **Virtual keyboard: modifiers.** The `modifiers` requests around keys are
   sent only when the set is not empty.
@@ -683,5 +711,6 @@ deviate:
   reaching the input method, code points outside Latin-1 arriving as
   Unicode keysyms, Ctrl+C on `KEY_C` with Control held, and the popup:
   `text_input_rectangle` is `(0, -height, width, height)` of the cursor
-  rectangle (Hyprland 0.57.2 places the popup right below it) and a
+  rectangle (HyperWM places the popup right below it,
+  `managers/input/input_method_popup.rs`) and a
   screenshot (`grim -g`) finds the popup's pixels there.

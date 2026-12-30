@@ -636,6 +636,16 @@ macro_rules! litest_skip {
     }};
 }
 
+/// Skips a test whose upstream body is compiled only with `HAVE_LIBWACOM` when libwacom's data files are not
+/// installed (upstream: the body is empty without libwacom).
+macro_rules! litest_require_libwacom {
+    () => {{
+        if !$crate::support::libwacom_data_installed() {
+            litest_skip!("libwacom data is not installed");
+        }
+    }};
+}
+
 /// `litest_checkpoint(...)`: a marker line in the output of a test.
 macro_rules! litest_checkpoint {
     ($($arg:tt)*) => {
@@ -675,5 +685,5 @@ pub(crate) use {
     litest_assert_notnull, litest_assert_ptr_eq, litest_assert_ptr_ne, litest_assert_ptr_notnull,
     litest_assert_ptr_null, litest_assert_str_eq, litest_assert_str_in, litest_assert_str_ne,
     litest_assert_str_not_in, litest_checkpoint, litest_log_group, litest_mark_test_start,
-    litest_not_applicable, litest_skip,
+    litest_not_applicable, litest_require_libwacom, litest_skip,
 };

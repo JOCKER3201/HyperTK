@@ -11,9 +11,12 @@
 //! [`from_variant`]). Upstream's legacy `Scheme` (static schemes) and
 //! `SchemeAndroid` are left out.
 
-use crate::dynamiccolor::{DynamicScheme, DynamicSchemeOptions, Platform, SpecVersion, Variant};
+use crate::dynamiccolor::{
+    DynamicScheme, DynamicSchemeOptions, OnContainerTones, Platform, SpecVersion, Variant,
+};
 use crate::hct::Hct;
 use crate::palettes::TonalPalette;
+use crate::theme::{RoleColors, role_table_with, scheme_for_with};
 
 /// A scheme of any variant from source colours (the first leads); panics
 /// when `sources` is empty or for `Variant::Cmf` with a spec other than 2026
@@ -181,3 +184,89 @@ scheme_fn!(
     Variant::Cmf,
     "Upstream `SchemeCmf` (spec 2026 only: panics for another spec)."
 );
+
+/// The spec the shell's colours are computed with.
+pub const SHELL_SPEC: SpecVersion = SpecVersion::Spec2021;
+/// The light `on_*_container` tones the shell's colours use: tone 10, as matugen and Material 3's baseline have them.
+pub const SHELL_ON_CONTAINER_TONES: OnContainerTones = OnContainerTones::Original2021;
+
+/// HyperTK, no upstream counterpart: the scheme the shell and the programs that share its palette (the compositor's
+/// overview, the dialogs) show for a source colour (ARGB): the 2021 spec with [`OnContainerTones::Original2021`]
+/// ([`SHELL_SPEC`], [`SHELL_ON_CONTAINER_TONES`]), `contrast_level` 0.0 in the shell. Every program computes its palette
+/// through this function and [`shell_role_table`], so that they cannot drift apart.
+pub fn shell_scheme(
+    source: u32,
+    variant: Variant,
+    is_dark: bool,
+    contrast_level: f64,
+) -> DynamicScheme {
+    scheme_for_with(
+        source,
+        variant,
+        is_dark,
+        contrast_level,
+        SHELL_SPEC,
+        SHELL_ON_CONTAINER_TONES,
+    )
+}
+
+/// Every role of [`shell_scheme`], dark and light, in [`crate::dynamiccolor::Role::ALL`]'s order.
+pub fn shell_role_table(source: u32, variant: Variant, contrast_level: f64) -> Vec<RoleColors> {
+    role_table_with(
+        source,
+        variant,
+        contrast_level,
+        SHELL_SPEC,
+        SHELL_ON_CONTAINER_TONES,
+    )
+}
+
+#[cfg(test)]
+mod shell_tests {
+    use super::*;
+    use crate::dynamiccolor::Role;
+
+    /// The shell's default seed, `#6750A4`.
+    const SEED: u32 = 0xff67_50a4;
+
+    #[test]
+    fn the_shell_scheme_equals_the_role_table_computation_in_light_and_dark() {
+        for variant in [Variant::TonalSpot, Variant::Vibrant, Variant::Expressive] {
+            let old = role_table_with(
+                SEED,
+                variant,
+                0.0,
+                SpecVersion::Spec2021,
+                OnContainerTones::Original2021,
+            );
+            assert_eq!(shell_role_table(SEED, variant, 0.0), old);
+            let dark = shell_scheme(SEED, variant, true, 0.0);
+            let light = shell_scheme(SEED, variant, false, 0.0);
+            for colors in &old {
+                assert_eq!(
+                    dark.role(colors.role),
+                    Some(colors.dark),
+                    "{:?}",
+                    colors.role
+                );
+                assert_eq!(
+                    light.role(colors.role),
+                    Some(colors.light),
+                    "{:?}",
+                    colors.role
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_light_on_container_roles_use_tone_10() {
+        let table = shell_role_table(SEED, Variant::TonalSpot, 0.0);
+        let on = table
+            .iter()
+            .find(|colors| colors.role == Role::OnPrimaryContainer)
+            .expect("role");
+        // The QML shell's baseline (matugen): light onPrimaryContainer is #201047.
+        assert_eq!(on.light, 0xff20_1047);
+    }
+}

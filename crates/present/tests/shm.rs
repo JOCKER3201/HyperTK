@@ -20,21 +20,18 @@ use std::time::Duration;
 use common::{BufferInfo, Config, DmabufConfig, Event, REFRESH_NS, TestServer};
 use hypertk_core::EventLoop;
 use hypertk_core::geom::IRect;
+use hypertk_present::drm::{DRM_FORMAT_MOD_LINEAR, fourcc};
 use hypertk_present::{
     DmabufFormat, FrameTiming, PresentContext, PresentSurface, Scale, SurfaceOptions, SyncMode,
 };
 use hypertk_protocols::GlobalList;
-use hypertk_vk::format::{DRM_FORMAT_MOD_LINEAR, fourcc};
-use hypertk_vk::{Context, ContextOptions, DrmNode, testing, vk};
 use hypertk_wayland_client::Connection;
+use hyperwm_vulkan::{Context, ContextOptions, DrmNode, testing, vk};
 
 const NV_MOD: u64 = 0x0300_0000_0060_6014;
 
 fn fake_main_device() -> DrmNode {
-    DrmNode {
-        major: 226,
-        minor: 129,
-    }
+    DrmNode::from_major_minor(226, 129)
 }
 
 fn dmabuf_config() -> DmabufConfig {
@@ -125,13 +122,11 @@ fn shm_flow(vulkan: &Context) {
     // First frame: lavapipe cannot export dmabufs here, so wl_shm.
     let frame = ps.acquire().expect("acquire").expect("a free buffer");
     let can_export = vulkan.supports_dmabuf_image(
-        vk::Format::B8G8R8A8_UNORM,
+        fourcc::ARGB8888,
         DRM_FORMAT_MOD_LINEAR,
         vk::ImageUsageFlags::COLOR_ATTACHMENT,
-        vk::Extent2D {
-            width: 96,
-            height: 60,
-        },
+        96,
+        60,
     );
     if can_export {
         println!("shm: note: lavapipe exports dmabufs here; the shm flow is forced below");
@@ -427,8 +422,8 @@ fn dropped_and_stale_frames(vulkan: &Context) {
 
 fn main() {
     // SAFETY: no other thread exists yet.
-    if !unsafe { testing::use_lavapipe() } {
-        println!("shm: skipped (Mesa's lavapipe is not installed)");
+    if !unsafe { common::use_lavapipe() } {
+        testing::skip("lavapipe not installed");
         return;
     }
     hypertk_core::log::init_for_tests();
@@ -448,11 +443,6 @@ fn main() {
             dropped_and_stale_frames(&vulkan)
         }),
     ];
-    for (name, case) in cases {
-        eprintln!("test {name} ...");
-        case();
-        eprintln!("test {name} ... ok");
-    }
+    testing::run_cases(cases);
     done.store(true, std::sync::atomic::Ordering::SeqCst);
-    println!("shm: {} cases passed", cases.len());
 }

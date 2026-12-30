@@ -344,14 +344,14 @@ fn entry_with(extra: &str) -> DesktopEntry {
 
 #[test]
 fn should_show_matrix() {
-    let desktops = names(&["Hyprland", "GNOME"]);
+    let desktops = names(&["HyperDE", "GNOME"]);
     let shown = |extra: &str| entry_with(extra).should_show(&desktops);
     assert!(shown(""));
     assert!(!shown("NoDisplay=true"));
     assert!(!shown("Hidden=true"));
     assert!(shown("NoDisplay=false\nHidden=false"));
     assert!(shown("OnlyShowIn=GNOME;KDE;"));
-    assert!(shown("OnlyShowIn=Hyprland;"));
+    assert!(shown("OnlyShowIn=HyperDE;"));
     assert!(!shown("OnlyShowIn=KDE;XFCE;"));
     assert!(!shown("NotShowIn=GNOME;"));
     assert!(shown("NotShowIn=KDE;"));

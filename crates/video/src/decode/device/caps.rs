@@ -12,7 +12,7 @@
 
 use std::ffi::CStr;
 
-use hypertk_vk::{ash, vk};
+use hyperwm_vulkan::{ash, vk};
 
 use crate::decode::device::ProfileSupport;
 use crate::types::Codec;

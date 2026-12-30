@@ -753,6 +753,9 @@ const JSON_TYPE: &str = "Spa:String:JSON";
 const DEFAULT_METADATA: &str = "default";
 const KEY_DEVICE_ID: &str = "device.id";
 const KEY_PROFILE_DEVICE: &str = "card.profile.device";
+/// The sequence number of the `enum_params` that reads a card's routes again
+/// (the daemon's own updates come with 1).
+const ROUTE_READ_SEQ: i32 = 2;
 
 /// One event for the model, in arrival order.
 enum Input {
@@ -1207,6 +1210,17 @@ impl Inner {
                         out.change(AudioChange::Node(id));
                     }
                 }
+                // A card's volume or mute changed by anyone reaches its node's
+                // Props at once (the card's ObjectConfig event), while the
+                // card announces its routes again only with its next info:
+                // PipeWire's alsa-acp-device counts the change on its `Route`
+                // param without emitting the info. So the routes of the card
+                // that controls this node are read again.
+                if let Some(VolumeControl::Route { device, .. }) =
+                    node.snapshot.volume.as_ref().map(|volume| volume.control)
+                {
+                    state.read_routes_again(device);
+                }
             }
             NodeEvent::Param { .. } => {}
             NodeEvent::Removed => self.remove_node(state, id, out),
@@ -1374,6 +1388,21 @@ impl State {
 
     /// Rebuilds the nodes whose `device.id` is `device` after its routes
     /// changed (or it left).
+    /// Asks a bound device for its `Route` params again; they arrive as
+    /// `param` events like the subscription's.
+    fn read_routes_again(&self, device: u32) {
+        let Some(proxy) = self
+            .devices
+            .get(&device)
+            .and_then(|device| device.proxy.as_ref())
+        else {
+            return;
+        };
+        if let Err(error) = proxy.enum_params(ROUTE_READ_SEQ, param::ROUTE, 0, u32::MAX, None) {
+            log::warn!("hypertk-pipewire: reading the routes of device {device} again: {error}");
+        }
+    }
+
     fn refresh_device_nodes(&mut self, device: u32, out: &mut Outcome) {
         let devices = &self.devices;
         for node in &mut self.nodes {

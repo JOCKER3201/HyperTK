@@ -9,7 +9,8 @@ rust-version.workspace = true
 [dependencies]
 hypertk-core.workspace = true
 hypertk-protocols.workspace = true
-hypertk-vk.workspace = true
+# The Vulkan core HyperTK shares with the compositor (docs/EMBEDDED.md section 3).
+hyperwm-vulkan.workspace = true
 hypertk-wayland-client.workspace = true
 hyperwm-utils.workspace = true
 libc.workspace = true

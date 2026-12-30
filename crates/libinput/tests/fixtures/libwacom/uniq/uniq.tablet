@@ -1,0 +1,10 @@
+[Device]
+Name=Fixture uniq
+DeviceMatch=usb|056a|0027||HUION_T22d
+Class=Intuos5
+IntegratedIn=
+Styli=@intuos5;
+
+[Features]
+Stylus=true
+Reversible=false

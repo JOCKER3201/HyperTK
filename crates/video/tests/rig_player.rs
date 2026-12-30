@@ -1,10 +1,10 @@
 // HyperTK integration test, no upstream counterpart.
 //
-// The player's surface output against the rig's nested Hyprland (labwc
-// headless with Hyprland in it, private buses and runtime directory; the
+// The player's surface output against the rig's nested HyperWM (labwc
+// headless with HyperWM in it, private buses and runtime directory; the
 // rig's GPU):
 //
-//   HYPERTK_RIG_HYPRLAND=<Hyprland> cargo xtask rig run --instance
+//   HYPERTK_RIG_HYPERWM=<hyperwm> cargo xtask rig run --instance
 //   video-player -- cargo test --offline -p hypertk-video --test
 //   rig_player -- --ignored --test-threads=1
 //
@@ -105,7 +105,7 @@ fn rig_command(program: impl Into<OsString>, extra: &[(&str, &str)]) -> Command 
                 | "HOME"
                 | "XDG_RUNTIME_DIR"
                 | "WAYLAND_DISPLAY"
-                | "HYPRLAND_INSTANCE_SIGNATURE"
+                | "HYPERWM_INSTANCE_SIGNATURE"
                 | "DBUS_SESSION_BUS_ADDRESS"
                 | "DBUS_SYSTEM_BUS_ADDRESS"
                 | "XDG_CONFIG_HOME"

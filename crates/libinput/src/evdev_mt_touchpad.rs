@@ -18,7 +18,7 @@
 // PORT: trackpoint's dispatch returns.
 // PORT: libevdev queries during initialization go through the `TpEvdev` trait, implemented for hypertk-evdev's
 // PORT: `Evdev`.
-// PORT: libwacom is not ported: `tp_requires_rotation` takes upstream's no-libwacom branch (never rotates).
+// PORT: libwacom is read by the `libwacom` module (its data files, no C library) for `tp_requires_rotation`.
 
 // Early returns, late initializations and duplicated branches mirror upstream's statements.
 #![allow(
@@ -852,6 +852,9 @@ pub struct TpDispatch {
     /// PORT: a copy of `tp->buttons.state`, updated whenever it changes, for `tp_change_to_left_handed` when
     /// PORT: evdev.c calls it from inside a button notification of this touchpad.
     buttons_state_copy: Cell<u32>,
+    /// PORT: set when `tp_change_to_left_handed` ran inside a button notification of this touchpad (`tp` borrowed),
+    /// PORT: where upstream calls `tp_change_rotation`; `tp_handle_state` runs it when the frame is done.
+    pending_rotation_change: Cell<bool>,
 }
 
 impl Object for TpDispatch {}
@@ -1062,7 +1065,10 @@ pub(crate) fn tp_timer_new(tp: &Tp, suffix: &str, f: fn(&mut Tp, Usec)) -> Sp<Li
         &name,
         Rc::new(move |now| {
             if let Some(d) = this.try_pin() {
-                f(&mut d.tp.borrow_mut(), now);
+                let mut tp = d.tp.borrow_mut();
+                f(&mut tp, now);
+                // PORT: a timer can post the release of a button, which completes a left-handed change.
+                tp_run_pending_rotation_change(&mut tp);
             }
         }),
     )
@@ -2874,7 +2880,19 @@ pub(crate) fn tp_handle_state(tp: &mut Tp, time: Usec) {
 
     tp_clickpad_middlebutton_apply_config(tp);
     tp_apply_rotation(tp);
+    tp_run_pending_rotation_change(tp);
     tp_3fg_drag_apply_config(tp);
+}
+
+/// Runs the `tp_change_rotation` of a left-handed change that happened while `tp` was borrowed (see `TpDispatch`).
+fn tp_run_pending_rotation_change(tp: &mut Tp) {
+    let Some(d) = tp.self_.try_pin() else { return };
+    if !d.pending_rotation_change.replace(false) {
+        return;
+    }
+    if let Some(device) = tp.device.try_pin() {
+        tp_change_rotation(tp, &device, Notify::DoNotify);
+    }
 }
 
 #[allow(dead_code)] // `_unused_` upstream: a debugging aid that nothing calls.
@@ -4999,15 +5017,45 @@ fn tp_change_to_left_handed(device: &EvdevDevice) {
             }
 
             device.left_handed.borrow_mut().enabled = lh.want_enabled;
-            // PORT: tp_change_rotation returns at once here: `must_rotate` is only ever set by
-            // PORT: tp_requires_rotation's libwacom branch, which is not ported.
+            // PORT: tp_change_rotation needs `Tp`, which the button notification has borrowed: see
+            // PORT: `pending_rotation_change`.
+            d.pending_rotation_change.set(true);
         }
     }
 }
 
-fn tp_requires_rotation(_tp: &Tp, _device: &EvdevDevice) -> bool {
-    // PORT: the HAVE_LIBWACOM block (reversible Wacom tablets) is not ported, see the file header.
-    false
+fn tp_requires_rotation(_tp: &Tp, device: &EvdevDevice) -> bool {
+    use crate::libwacom::libinput_libwacom_db;
+
+    if device.tags.get() & EVDEV_TAG_TABLET_TOUCHPAD == 0 {
+        return false;
+    }
+
+    let Some(db) = libinput_libwacom_db(&crate::evdev::evdev_libinput_context(device)) else {
+        return false;
+    };
+
+    let vid = crate::evdev::evdev_device_get_id_vendor(device);
+    let pid = crate::evdev::evdev_device_get_id_product(device);
+
+    // Check if we have a device with the same vid/pid. If not,
+    // we need to loop through all devices and check their paired
+    // device.
+    if let Some(dev) = db.find_by_ids(vid, pid) {
+        return dev.is_reversible();
+    }
+
+    // PORT: upstream asks `libwacom_is_reversible` of its `dev` variable, which is NULL in this loop: with
+    // PORT: libwacom 2.20.1 that call crashes (SIGSEGV), it does not return false. With the shipped data this branch
+    // PORT: is not reached (every PairedID is the touchscreen of a display tablet that is not reversible, and
+    // PORT: none of them is tagged as a touchpad). The entry that lists the pair is asked here, which is what the
+    // PORT: loop is meant to do.
+    db.devices()
+        .find(|dev| {
+            dev.paired_match()
+                .is_some_and(|p| p.vendor_id == vid && p.product_id == pid)
+        })
+        .is_some_and(|dev| dev.is_reversible())
 }
 
 fn tp_init_left_handed(tp: &mut Tp, device: &EvdevDevice) {
@@ -5040,6 +5088,7 @@ pub fn evdev_mt_touchpad_create(device: &EvdevDevice) -> Sp<dyn EvdevDispatch> {
         pending_external_mouse_events: Mut::new(Vec::new()),
         pending_trackpoint_events: Mut::new(Vec::new()),
         buttons_state_copy: Cell::new(0),
+        pending_rotation_change: Cell::new(false),
     });
 
     {

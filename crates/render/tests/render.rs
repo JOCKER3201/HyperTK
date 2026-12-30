@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use hypertk_core::geom::{Color, CornerRadii, IRect, Point, Rect, Region, Transform};
+use hypertk_render::testing;
 use hypertk_render::{RenderTarget, Renderer, RendererOptions, TextureFormat};
 use hypertk_scene::{
     Border, ClipNode, Effect, Fill, FillMode, GradientStop, ImageNode, LayerNode, LinearGradient,
@@ -19,7 +20,7 @@ use hypertk_scene::{
 };
 use hypertk_shaders::{ShaderModule, UniformWriter};
 use hypertk_text::{FontDb, FontQuery, ParagraphStyle, RichText, Shaper, TextStyle};
-use hypertk_vk::{Buffer, Context, ContextOptions, Image, ImageDesc, vk};
+use hyperwm_vulkan::{Buffer, Context, Image, ImageDesc, vk};
 
 /// hyper-shell's shaders, compiled by build.rs.
 mod test_shaders {
@@ -786,7 +787,7 @@ fn read_image(ctx: &Context, image: &Image) -> Vec<u8> {
         true,
     )
     .expect("readback buffer");
-    hypertk_vk::command::one_shot(ctx, |cb| {
+    hyperwm_vulkan::command::one_shot(ctx, |cb| {
         let region = vk::BufferImageCopy {
             image_subresource: vk::ImageSubresourceLayers {
                 aspect_mask: vk::ImageAspectFlags::COLOR,
@@ -823,16 +824,12 @@ fn partial_repaint(h: &mut Harness) {
     let (w, ht) = (128u32, 96u32);
     let image = Image::new(
         &h.ctx,
-        &ImageDesc {
-            width: w,
-            height: ht,
-            format: vk::Format::R8G8B8A8_UNORM,
-            usage: vk::ImageUsageFlags::COLOR_ATTACHMENT | vk::ImageUsageFlags::TRANSFER_SRC,
-            modifiers: Vec::new(),
-            exportable: false,
-            host_visible: false,
-            mip_levels: 1,
-        },
+        &ImageDesc::new(
+            w,
+            ht,
+            vk::Format::R8G8B8A8_UNORM,
+            vk::ImageUsageFlags::COLOR_ATTACHMENT | vk::ImageUsageFlags::TRANSFER_SRC,
+        ),
     )
     .expect("target image");
     let (mut scene, moving) = partial_scene();
@@ -917,16 +914,12 @@ fn overlapping_damage(h: &mut Harness) {
     let (w, ht) = (128u32, 96u32);
     let image = Image::new(
         &h.ctx,
-        &ImageDesc {
-            width: w,
-            height: ht,
-            format: vk::Format::R8G8B8A8_UNORM,
-            usage: vk::ImageUsageFlags::COLOR_ATTACHMENT | vk::ImageUsageFlags::TRANSFER_SRC,
-            modifiers: Vec::new(),
-            exportable: false,
-            host_visible: false,
-            mip_levels: 1,
-        },
+        &ImageDesc::new(
+            w,
+            ht,
+            vk::Format::R8G8B8A8_UNORM,
+            vk::ImageUsageFlags::COLOR_ATTACHMENT | vk::ImageUsageFlags::TRANSFER_SRC,
+        ),
     )
     .expect("target image");
     let mut scene = Scene::new();
@@ -983,6 +976,70 @@ fn overlapping_damage(h: &mut Harness) {
 
 /// A render test case.
 type Case = fn(&mut Harness);
+
+/// A 1-texel checkerboard drawn 64 to 7 averages to grey with mipmaps.
+///
+/// The ratio is not a whole number on purpose: the pixel centres then fall
+/// near texel centres of the base level, so sampling level 0 alone (a view
+/// that misses the other levels, or `mipmap: false`) stays far from grey,
+/// while every generated level above it is a uniform grey.
+fn mipmapped_texture(h: &mut Harness) {
+    let side = 64u32;
+    let target = 7u32;
+    let mut texels = Vec::with_capacity((side * side * 4) as usize);
+    for y in 0..side {
+        for x in 0..side {
+            let v = if (x + y) % 2 == 0 { 0xff } else { 0x00 };
+            texels.extend_from_slice(&[v, v, v, 0xff]);
+        }
+    }
+    let texture = h
+        .renderer
+        .create_texture(side, side, TextureFormat::Rgba8Premultiplied, &texels, true)
+        .expect("mipmapped texture");
+    // The largest distance from grey over the red and green channels.
+    let distance_from_grey = |h: &mut Harness, mipmap: bool| {
+        let mut scene = Scene::new();
+        let root = scene.root();
+        scene.append(
+            root,
+            NodeKind::Image(ImageNode {
+                rect: Rect::new(0.0, 0.0, target as f32, target as f32),
+                texture: texture.id(),
+                texture_size: texture.size(),
+                source_rect: None,
+                fill_mode: FillMode::Stretch,
+                smooth: true,
+                mipmap,
+                tint: Color::WHITE,
+            }),
+        );
+        let pixels = h.render(&scene, target, target, Color::new(1.0, 0.0, 0.0, 1.0));
+        pixels
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|p| p[0].abs_diff(0x80).max(p[1].abs_diff(0x80)))
+            .max()
+            .unwrap_or(u8::MAX)
+    };
+    let with_mipmaps = distance_from_grey(h, true);
+    let base_level_only = distance_from_grey(h, false);
+    if with_mipmaps > 24 {
+        h.fail(format!(
+            "mipmapped_texture: a minified checkerboard is {with_mipmaps} away from grey"
+        ));
+    } else if base_level_only <= 48 {
+        h.fail(format!(
+            "mipmapped_texture: without mipmaps the checkerboard is only {base_level_only} \
+             away from grey, so the case cannot tell mip levels from the base level"
+        ));
+    } else {
+        println!("mipmapped_texture: ok");
+        h.passed += 1;
+    }
+    drop(texture);
+}
 
 /// Regression: a frame that fails while it is recorded (here a shader node
 /// whose texture sits in an unsupported descriptor set) must leave the
@@ -1062,26 +1119,14 @@ fn failed_frame_keeps_uploads(h: &mut Harness) {
 }
 
 fn main() {
-    hypertk_core::log::init_for_tests();
-    // HYPERTK_TEST_DEVICE=native keeps the loader's own device choice (the
-    // real GPU); the references are lavapipe's, so expect small
-    // differences there.
-    let native = std::env::var_os("HYPERTK_TEST_DEVICE").is_some_and(|v| v == "native");
+    // HYPERTK_TEST_REAL_GPU=1 (or HYPERTK_TEST_DEVICE=native) keeps the
+    // loader's own device choice (the real GPU); the references are
+    // lavapipe's, so expect small differences there.
     // SAFETY: called first in main, while the process is single-threaded.
-    if !native && !unsafe { hypertk_vk::testing::use_lavapipe() } {
-        println!("skipped: lavapipe (Mesa's software Vulkan) is not installed");
+    unsafe { testing::select_driver() };
+    hypertk_core::log::init_for_tests();
+    let Some(ctx) = testing::context("hypertk-render tests") else {
         return;
-    }
-    let ctx = match Context::new(&ContextOptions {
-        application_name: "hypertk-render tests".into(),
-        allow_software: true,
-        ..ContextOptions::default()
-    }) {
-        Ok(ctx) => ctx,
-        Err(e) => {
-            println!("skipped: no Vulkan device ({e})");
-            return;
-        }
     };
     println!("device: {}", ctx.info().name);
     let renderer = Renderer::new(&ctx, RendererOptions::default()).expect("renderer");
@@ -1112,16 +1157,27 @@ fn main() {
         ("partial_repaint", partial_repaint),
         ("overlapping_damage", overlapping_damage),
         ("failed_frame_keeps_uploads", failed_frame_keeps_uploads),
+        ("mipmapped_texture", mipmapped_texture),
     ];
     let filter: Vec<String> = std::env::args()
         .skip(1)
         .filter(|a| !a.starts_with('-'))
         .collect();
+    let mut ran = 0;
+    let mut failed_cases = 0;
     for (name, case) in cases {
         if !filter.is_empty() && !filter.iter().any(|f| name.contains(f.as_str())) {
             continue;
         }
+        let failures = h.failures.len();
         case(&mut h);
+        ran += 1;
+        if h.failures.len() == failures {
+            println!("test {name} ... ok");
+        } else {
+            println!("test {name} ... FAILED");
+            failed_cases += 1;
+        }
     }
     h.renderer.trim();
     println!(
@@ -1130,6 +1186,11 @@ fn main() {
         h.failures.len()
     );
     if !h.failures.is_empty() {
+        println!(
+            "\ntest result: FAILED. {} passed; {failed_cases} failed",
+            ran - failed_cases
+        );
         std::process::exit(1);
     }
+    println!("\ntest result: ok. {ran} passed; 0 failed");
 }

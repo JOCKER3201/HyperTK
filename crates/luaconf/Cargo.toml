@@ -1,0 +1,34 @@
+[package]
+name = "hypertk-luaconf"
+description = "The desktop's layered Lua settings files: locations, plans, catalogues, staging, evaluation, watching and writing"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[features]
+default = ["eval", "watch"]
+# Lua evaluation (mlua with Lua 5.5.1, vendored; never `send` or `async`).
+eval = ["dep:mlua"]
+# The inotify watcher (through rustix, which the core also uses for the process ids).
+watch = []
+# The report types (the wire format of HyperWM's j/configsources and j/configfiles).
+serde = ["dep:serde"]
+# Value to and from hypertk_gvariant::Variant (the dconf migration).
+gvariant = ["dep:hypertk-gvariant"]
+# Value to hypertk_luaedit::Literal (the settings app's writes).
+edit = ["dep:hypertk-luaedit"]
+# The watcher on hypertk-core's event loop.
+core-loop = ["watch", "dep:hypertk-core"]
+
+[dependencies]
+hypertk-core = { workspace = true, optional = true }
+hypertk-gvariant = { workspace = true, optional = true }
+hypertk-luaedit = { workspace = true, optional = true }
+log.workspace = true
+mlua = { workspace = true, optional = true }
+rustix.workspace = true
+serde = { workspace = true, optional = true }
+
+[dev-dependencies]
+serde_json.workspace = true

@@ -11,12 +11,13 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::process::Command;
 
+use hypertk_render::testing::Driver;
 use hypertk_video::Demuxer;
 use hypertk_video::decode::{
     DecodedFrame, Decoder, DecoderConfig, PlanarFrame, VideoDevice, create_decoder,
 };
 use hypertk_video::types::{Packet, TrackInfo};
-use hypertk_vk::{Context, ContextOptions};
+use hyperwm_vulkan::{Context, ContextOptions};
 
 use crate::support;
 
@@ -35,15 +36,15 @@ pub fn context(real_gpu: bool) -> Context {
 /// `HYPERTK_TEST_REAL_GPU=1`; `None` (after printing why) when lavapipe
 /// is missing. Call first in `main`.
 pub fn select_device() -> Option<bool> {
-    let real = support::real_gpu();
-    if !real {
-        // SAFETY: called first in `main`, before any thread exists.
-        if !unsafe { hypertk_vk::testing::use_lavapipe() } {
+    // SAFETY: called first in `main`, before any thread exists.
+    match unsafe { hypertk_render::testing::select_driver() } {
+        Driver::RealGpu => Some(true),
+        Driver::Lavapipe => Some(false),
+        Driver::Missing => {
             support::skip("lavapipe is not installed");
-            return None;
+            None
         }
     }
-    Some(real)
 }
 
 /// One decoded frame as the test keeps it.

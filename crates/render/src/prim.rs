@@ -21,6 +21,11 @@ pub(crate) mod image_flags {
     pub const MASK: u32 = 4;
     /// The mask holds coverage in its red channel.
     pub const MASK_COVERAGE: u32 = 8;
+    /// The texture is a layer pass in a pool image that may be larger:
+    /// `params.xy` is the pass's size in texels; the texture coordinates
+    /// (0..1 over the pass) are mapped onto it and clamped to its edge
+    /// texels, as clamp-to-edge sampling of an image of that size would.
+    pub const LAYER: u32 = 16;
 }
 
 /// A 2D affine map `(x, y) → (a·x + c·y + e, b·x + d·y + f)`, with the

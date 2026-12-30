@@ -330,8 +330,17 @@ impl Client {
         })
     }
 
-    /// The value of a key (pending own writes first).
+    /// Re-maps the databases another writer changed since the last read or
+    /// [`Client::dispatch`], as libdconf checks the invalidation flag on
+    /// every read. The change events stay queued for `dispatch`.
+    fn refresh(&self) {
+        self.state.borrow_mut().engine.refresh();
+    }
+
+    /// The value of a key (pending own writes first). A change another
+    /// writer made is seen at once, before its event is dispatched.
     pub fn read(&self, key: &str) -> Option<Variant> {
+        self.refresh();
         let state = self.state.borrow();
         if state.engine.is_locked(key) {
             return state.engine.read(key);
@@ -345,6 +354,7 @@ impl Client {
 
     /// The value in the writable database, pending own writes first.
     pub(crate) fn read_user(&self, key: &str) -> Option<Variant> {
+        self.refresh();
         let state = self.state.borrow();
         match state.overlay(key) {
             Some(value) => value,
@@ -354,11 +364,13 @@ impl Client {
 
     /// The system default of a key.
     pub fn read_default(&self, key: &str) -> Option<Variant> {
+        self.refresh();
         self.state.borrow().engine.read_default(key)
     }
 
     /// Names under a directory.
     pub fn list(&self, dir: &str) -> Vec<String> {
+        self.refresh();
         let state = self.state.borrow();
         let mut names: BTreeSet<String> = state.engine.list(dir).into_iter().collect();
         if is_dir(dir) {
@@ -446,7 +458,7 @@ impl Client {
     }
 
     /// Waits until the service answered every queued write (blocks the
-    /// calling thread; tests and the migration use it).
+    /// calling thread; tests use it).
     pub fn sync(&self) -> io::Result<()> {
         let Some(requests) = self.worker.as_ref().and_then(|w| w.requests.as_ref()) else {
             return Ok(());

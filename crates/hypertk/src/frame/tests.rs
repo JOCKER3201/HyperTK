@@ -322,8 +322,8 @@ fn near(a: [u8; 4], b: [u8; 4]) -> bool {
 /// child gets it from `Command::env` (and nothing else of ours).
 #[test]
 fn render_on_lavapipe() {
-    let Some(icd) = hypertk_vk::testing::lavapipe_icd() else {
-        println!("skipped: lavapipe (Mesa's software Vulkan) is not installed");
+    let Some(environment) = hypertk_render::testing::lavapipe_child_environment() else {
+        hypertk_render::testing::skip("lavapipe not installed");
         return;
     };
     let exe = std::env::current_exe().expect("the test binary");
@@ -336,8 +336,7 @@ fn render_on_lavapipe() {
             "--test-threads=1",
         ])
         .env_clear()
-        .env("VK_DRIVER_FILES", &icd)
-        .env("VK_LOADER_LAYERS_DISABLE", "~implicit~")
+        .envs(environment.set)
         .env("HYPERTK_TK_ITEMS_RENDER", "1")
         .output()
         .expect("run the child");
@@ -361,11 +360,9 @@ fn render_on_lavapipe_child() {
     if std::env::var_os("HYPERTK_TK_ITEMS_RENDER").is_none_or(|v| v != "1") {
         return;
     }
-    let ctx = match hypertk_vk::Context::new(&hypertk_vk::ContextOptions {
-        application_name: "hypertk tk-items tests".into(),
-        allow_software: true,
-        ..hypertk_vk::ContextOptions::default()
-    }) {
+    let ctx = match crate::gpu::Context::new(&hypertk_render::testing::context_options(
+        "hypertk tk-items tests",
+    )) {
         Ok(ctx) => ctx,
         Err(e) => {
             println!("skipped: no Vulkan device ({e})");

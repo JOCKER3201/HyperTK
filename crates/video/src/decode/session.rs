@@ -98,7 +98,7 @@ use ash::vk::native::{
     StdVideoH264SequenceParameterSet, StdVideoH265PictureParameterSet,
     StdVideoH265SequenceParameterSet, StdVideoH265VideoParameterSet,
 };
-use hypertk_vk::{ash, vk};
+use hyperwm_vulkan::{ash, vk};
 
 use crate::decode::device::caps::{self, ProfileDesc};
 use crate::decode::device::profile_name;

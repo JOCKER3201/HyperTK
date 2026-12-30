@@ -88,6 +88,12 @@ pub(crate) fn queue_removal(host: u64, node: NodeId) {
     });
 }
 
+/// Forgets the queued removals of every host on this thread (an embedded
+/// app dropped with its windows: docs/EMBEDDED.md section 7.4).
+pub(crate) fn clear_removals() {
+    let _ = REMOVALS.try_with(|removals| removals.borrow_mut().clear());
+}
+
 fn take_removals(host: u64) -> Vec<NodeId> {
     REMOVALS
         .try_with(|removals| removals.borrow_mut().remove(&host).unwrap_or_default())

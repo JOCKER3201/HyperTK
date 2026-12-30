@@ -22,7 +22,7 @@ Contents:
 2. Conventions for every crate (threading, errors, logging, unsafe, files,
    building, tests)
 3. `hypertk-core`
-4. `hypertk-vk`
+4. The Vulkan core: `hyperwm-vulkan` (formerly `hypertk-vk`)
 5. `hypertk-shaders`
 6. `hypertk-scene`
 7. `hypertk-render`
@@ -54,18 +54,20 @@ signatures.
 | crate | layer | depends on (normal) | build / dev |
 |---|---|---|---|
 | `hypertk-core` | B | `async-task`, `rustix`, `libc`, `log` | dev: `async-io`, `futures-lite` |
-| `hypertk-vk` | B | `ash` (loader opened at run time; pulls `libloading`, ISC), `rustix`, `libc`, `log` | |
+| `hyperwm-vulkan` (HyperWM's, replaces `hypertk-vk`) | HyperWM | `ash` (loader opened at run time; pulls `libloading`, ISC), `rustix`, `libc`, `log` | section 4 |
 | `hypertk-shaders` | B | none; feature `compiler`: `naga` | |
 | `hypertk-text` | B | `hypertk-core`, `fontconfig-parser`, `harfrust`, `skrifa`, `unicode-bidi`, `unicode-linebreak`, `unicode-segmentation`, `rustix`, `log` | |
 | `hypertk-scene` | B | `hypertk-core`, `hypertk-text`, `hypertk-shaders` | |
-| `hypertk-render` | B | `hypertk-core`, `hypertk-vk`, `hypertk-scene`, `hypertk-text`, `hypertk-shaders`, `log` | build: `hypertk-shaders` (`compiler`); dev: `png` |
-| `hypertk-present` | B | `hypertk-core`, `hypertk-vk`, `hypertk-wayland-client`, `hypertk-protocols`, `hyperwm-utils`, `rustix`, `libc`, `log` | |
+| `hypertk-render` | B | `hypertk-core`, `hyperwm-vulkan`, `hypertk-scene`, `hypertk-text`, `hypertk-shaders`, `log` | build: `hypertk-shaders` (`compiler`); dev: `png` |
+| `hypertk-present` | B | `hypertk-core`, `hyperwm-vulkan`, `hypertk-wayland-client`, `hypertk-protocols`, `hyperwm-utils`, `rustix`, `libc`, `log` | |
 | `hypertk-input` | B | `hypertk-core`, `hypertk-wayland-client`, `hypertk-protocols`, `hyperwm-utils`, `rustix`, `log` | |
 | `hypertk-wayland-client` | A | `hyperwm-utils`, `hyperwm-wayland-server` (wire types only), `rustix`, `log` | |
 | `hypertk-protocols` | A | `hypertk-wayland-client`, `hyperwm-utils`, `log` | build: `hyperwm-scanner`; dev: `hyperwm-wayland-server` |
 | `hypertk-gvariant` | A | none | |
 | `hypertk-gvdb` | A | `rustix` | |
 | `hypertk-dconf` | A | `hypertk-gvariant`, `hypertk-gvdb`, `zbus`, `quick-xml`, `serde_json`, `rustix`, `log` | |
+| `hypertk-luaconf` | A | `rustix`, `log`; optional: `mlua` (feature `eval`, the default), `serde` (`serde`), `hypertk-gvariant` (`gvariant`), `hypertk-luaedit` (`edit`), `hypertk-core` (`core-loop`) | dev: `serde_json` |
+| `hypertk-luaedit` | A | none | |
 | `hypertk` | B | every layer-B crate above, `hypertk-dconf`, `hypertk-wayland-client`, `hypertk-protocols`, `hyperwm-utils`, `log` | |
 | `hypertk-demo` | B | `hypertk`, `log` | build: `hypertk-shaders` (`compiler`) |
 | `hypertk-xtask` | tool | `serde`, `serde_json` | |
@@ -90,7 +92,7 @@ its own worker thread and in its service binary.
   must keep them: a type documented `!Send` stays `!Send`, a type documented
   `Send`/`Sync` stays so.
 - `Send + Sync` by design: `hypertk_core::{Waker, Sender<T: Send>}`,
-  `hypertk_vk::Context` (an `Arc`), `hypertk_vk::{Image, Buffer, Dmabuf}` and
+  `hyperwm_vulkan::Context` (an `Arc`), `hyperwm_vulkan::{Image, Buffer, Dmabuf}` and
   the semaphores (plain handles plus a `Context`), `hypertk_text::{FontDb,
   FontData}`, `hypertk_gvdb::GvdbFile`, `hypertk_dconf::Engine` (`Send`).
   `hypertk_dconf::Client` is `Send + !Sync`.
@@ -105,7 +107,7 @@ its own worker thread and in its service binary.
 ### Errors
 
 `std::io::Error` for system and protocol failures, small enums per crate
-otherwise (`hypertk_vk::Error`, `hypertk_render::Error`,
+otherwise (`hyperwm_vulkan::Error`, `hypertk_render::Error`,
 `hypertk_present::Error`, `hypertk::Error`, `hypertk_protocols::BindError`,
 `hypertk_dconf::{SchemaError, SettingsError}`, `hypertk_gvariant::Error`,
 `hypertk_shaders::compiler::Error`). Every error type implements `Display`
@@ -132,7 +134,7 @@ Nothing prints to stdout; `WAYLAND_DEBUG` traces go to stderr as libwayland's.
   only for what rustix lacks, such as `signalfd`), adopting inherited fds.
   Every `unsafe` block has a `// SAFETY:` comment saying why it is sound, and
   every crate with `unsafe` sets `#![deny(unsafe_op_in_unsafe_fn)]`.
-- `unsafe` public functions only where unavoidable (`hypertk_vk::testing::use_lavapipe`);
+- `unsafe` public functions only where unavoidable (`hypertk_render::testing::select_driver`);
   everything else in the public API is safe.
 
 ### Portability
@@ -223,7 +225,7 @@ and hangs); bound long runs inside the program or test.
   with `Connection::connect(None)` inside the rig's environment.
 - Vulkan: deterministic tests run on Mesa's lavapipe. GPU tests are
   integration tests with `harness = false` whose `main` first calls
-  `unsafe { hypertk_vk::testing::use_lavapipe() }` (it sets
+  `unsafe { hypertk_render::testing::select_driver() }` (it sets
   `VK_DRIVER_FILES` to lavapipe's ICD and `VK_LOADER_LAYERS_DISABLE=~implicit~`
   while the process is still single-threaded; when lavapipe is missing it
   returns false and the test prints "skipped" and exits 0), then runs its
@@ -274,7 +276,7 @@ The event loop of a thread and the shared geometry types.
 - **Plugging in fds of other crates:** the Wayland connection through
   `hypertk::WaylandSource` (section 15); `hypertk_dconf::Client::fd()` with
   `add_fd(fd, Interest::READABLE, move |_| { for change in client.dispatch() { ... } })`;
-  `hypertk_vk::Syncobj::signal_eventfd` targets (an eventfd the present crate
+  `hypertk_present::drm::signal_eventfd` targets (an eventfd the present crate
   creates and registers with `add_fd`).
 - **`geom`**: logical pixels, `f32`, y down; `Transform` is CSS
   `matrix(a, b, c, d, e, f)`; `Color` is sRGB-encoded with straight alpha
@@ -790,429 +792,30 @@ channel and waker from another thread, signals (raise SIGUSR1 to self after
 with a future woken from an `async-io` timer (as zbus's are), `block_on`,
 `Task` cancel on drop, geometry, the log filter, XDG lookups.
 
-## 4. `hypertk-vk`
+## 4. The Vulkan core: `hyperwm-vulkan` (formerly `hypertk-vk`)
 
-The Vulkan context and the GPU-side primitives present, render and (later)
-video share. Vulkan 1.3 required; `ash` with the loader opened at run time.
+HyperTK draws with HyperWM's Vulkan core, `hyperwm-vulkan` (`../hyperwm/crates/vulkan`, BSD-3-Clause), the crate
+the compositor draws with, so the embedded shell can share the compositor's device (`docs/EMBEDDED.md` section 3).
+The former `hypertk-vk` crate is deleted (fleet 4); its API maps onto hyperwm-vulkan as `docs/EMBEDDED.md` section
+3.1 lists (`Context`, `ContextOptions`, `Image`/`ImageDesc`, `Buffer`, the dmabuf types, sync files, explicit and
+implicit sync, `DrmSyncobjTimeline`, `DrmNode::from_dev_t_bytes` and `from_path`, `static_tls::reserve`, the error
+enum). What hyperwm-vulkan does not have stays on HyperTK's side:
 
-- **Device choice** (`Context::new`): enumerate physical devices; with
-  `drm_node`, take the one whose `VkPhysicalDeviceDrmPropertiesEXT` primary
-  or render major/minor equals it (the compositor's `main_device` is usually
-  the primary node of its GPU; compare both); without, prefer discrete, then
-  integrated, then virtual, then CPU (`allow_software`). Fail with
-  `NoSuitableDevice` naming what was missing.
-- **Device features**: Vulkan 1.3 `dynamicRendering`, `synchronization2`,
-  1.2 `timelineSemaphore`, descriptor indexing for a bindless sampled-image
-  array (`descriptorBindingPartiallyBound`,
-  `descriptorBindingSampledImageUpdateAfterBind`,
-  `runtimeDescriptorArray`, `shaderSampledImageArrayNonUniformIndexing`),
-  `bufferDeviceAddress` when present. One queue: the first family with
-  graphics + compute.
-- **Optional extensions**, recorded in `Extensions`: `VK_KHR_external_memory_fd`
-  + `VK_EXT_external_memory_dma_buf` (dmabuf), `VK_EXT_image_drm_format_modifier`,
-  `VK_EXT_queue_family_foreign`, `VK_KHR_external_semaphore_fd` (sync files),
-  `VK_EXT_physical_device_drm`, `VK_EXT_external_memory_host`. Missing ones
-  disable the dependent paths (present falls back to `wl_shm`).
-- **Images**: optimal tiling (textures, offscreen layers), modifier images
-  (`VkImageDrmFormatModifierListCreateInfoEXT` with the intersection present
-  computes; exportable with `VkExportMemoryAllocateInfo` dma-buf, dedicated
-  allocation), dmabuf import (explicit modifier, plane layouts, one memory
-  per disjoint plane), host-visible linear images (the `wl_shm` path and
-  readbacks). Every image gets one 2D colour view.
-- **Sync**: timeline semaphores for CPU tracking; binary semaphores
-  exportable/importable as sync files (`SYNC_FD`); fences; DRM syncobj
-  timelines through the render node (`DrmDevice`, `Syncobj`, ioctls written
-  from `include/uapi/drm/drm.h`, MIT) including
-  `DRM_IOCTL_SYNCOBJ_EVENTFD` for loop-friendly waits; sync file merge and
-  wait; dmabuf implicit-sync import/export (`linux/dma-buf.h`).
-- **Pipeline cache**: loaded from and saved to the caller's path, validated
-  by `deviceUUID` (the header of the cache data); saved atomically.
-- **Formats**: the fourcc ↔ `VkFormat` table (UNORM formats only, see
-  section 6 of ARCHITECTURE.md): ARGB8888/XRGB8888 → `B8G8R8A8_UNORM`,
-  ABGR8888/XBGR8888 → `R8G8B8A8_UNORM`, ARGB2101010/XRGB2101010 →
-  `A2R10G10B10_UNORM_PACK32`, ABGR2101010/XBGR2101010 →
-  `A2B10G10R10_UNORM_PACK32`, ABGR16161616F/XBGR16161616F →
-  `R16G16B16A16_SFLOAT` (Mesa's `wsi_common_wayland.c` table).
+- `hypertk_present::drm`: DRM format and modifier constants (`fourcc_code`, `DRM_FORMAT_MOD_LINEAR`,
+  `DRM_FORMAT_MOD_INVALID`), `shm_format` (the `wl_shm` codes), `render_node_path` and `RenderNode` (the render node
+  of a primary node), `signal_eventfd` (arming an existing eventfd on a syncobj timeline point). Additive.
+- `hypertk_render::testing`: the test helpers of every GPU test (`select_driver`, unsafe, called while the process is
+  single-threaded: lavapipe by default, the real GPU with `HYPERTK_TEST_REAL_GPU=1`, an ICD override in
+  `HYPERTK_TEST_VK_ICD`; `selected_driver`, `real_gpu_requested`, `lavapipe_icd`, `device_or_skip`,
+  `context_options`, `context`, `lavapipe_child_environment` for tests that re-execute themselves). Additive.
+- Mipmapped textures (`hypertk_render`'s `textures::TextureImage`): hyperwm-vulkan's images have one level.
+- `hypertk::gpu` (`hypertk::vk` re-exports hyperwm-vulkan): `context_for_host` finds the compositor's context
+  (`Context::find`) or adopts its device (`unsafe Context::adopt`, the one `unsafe` block of the `hypertk` crate).
+- hypertk-video reports a missing device feature as `Error::Unsupported("missing vulkan feature: ...")`.
 
-```rust
-// crates/vk/src/lib.rs
-pub mod command;
-pub mod context;
-pub mod drm;
-pub mod error;
-pub mod format;
-pub mod image;
-pub mod sync;
-pub mod testing;
-
-pub use ash;
-pub use ash::vk;
-pub use command::CommandPool;
-pub use context::{Context, ContextOptions, DeviceInfo, Extensions, ModifierProperties, Queue};
-pub use drm::{DrmDevice, DrmNode, Syncobj};
-pub use error::{Error, Result};
-pub use image::{Buffer, Dmabuf, DmabufPlane, Image, ImageDesc};
-pub use sync::{BinarySemaphore, Fence, TimelineSemaphore};
-
-// crates/vk/src/error.rs
-#[derive(Debug)]
-pub enum Error {
-    Loader(String),
-    Vulkan(vk::Result),
-    NoSuitableDevice(String),
-    Missing(String),
-    Unsupported(String),
-    Io(io::Error),
-}
-
-pub type Result<T> = std::result::Result<T, Error>;
-
-impl fmt::Display for Error {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result;
-}
-
-impl std::error::Error for Error {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)>;
-}
-
-impl From<vk::Result> for Error {
-    fn from(r: vk::Result) -> Error;
-}
-
-impl From<io::Error> for Error {
-    fn from(e: io::Error) -> Error;
-}
-
-// crates/vk/src/context.rs
-#[derive(Clone, Debug, Default)]
-pub struct ContextOptions {
-    pub application_name: String,
-    pub drm_node: Option<DrmNode>,
-    pub validation: bool,
-    pub pipeline_cache_path: Option<PathBuf>,
-    pub allow_software: bool,
-    pub require_dmabuf: bool,
-}
-
-#[derive(Clone, Debug)]
-pub struct DeviceInfo {
-    pub name: String,
-    pub vendor_id: u32,
-    pub device_id: u32,
-    pub driver_id: vk::DriverId,
-    pub api_version: u32,
-    pub device_uuid: [u8; 16],
-    pub device_type: vk::PhysicalDeviceType,
-    pub primary_node: Option<DrmNode>,
-    pub render_node: Option<DrmNode>,
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Extensions {
-    pub dmabuf: bool,
-    pub drm_format_modifier: bool,
-    pub queue_family_foreign: bool,
-    pub semaphore_sync_fd: bool,
-    pub physical_device_drm: bool,
-    pub external_memory_host: bool,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ModifierProperties {
-    pub modifier: u64,
-    pub plane_count: u32,
-    pub features: vk::FormatFeatureFlags2,
-}
-
-pub struct Queue { /* private */ }
-
-impl Queue {
-    pub fn family(&self) -> u32;
-    pub fn raw(&self) -> vk::Queue;
-    pub fn submit(&self, submits: &[vk::SubmitInfo2<'_>], fence: vk::Fence) -> Result<()>;
-    pub fn wait_idle(&self) -> Result<()>;
-}
-
-#[derive(Clone)]
-pub struct Context { /* private */ }
-
-impl Context {
-    pub fn new(options: &ContextOptions) -> Result<Context>;
-    pub fn entry(&self) -> &ash::Entry;
-    pub fn instance(&self) -> &ash::Instance;
-    pub fn physical_device(&self) -> vk::PhysicalDevice;
-    pub fn device(&self) -> &ash::Device;
-    pub fn info(&self) -> &DeviceInfo;
-    pub fn extensions(&self) -> Extensions;
-    pub fn graphics_queue(&self) -> &Queue;
-    pub fn external_memory_fd(&self) -> Option<&ash::khr::external_memory_fd::Device>;
-    pub fn external_semaphore_fd(&self) -> Option<&ash::khr::external_semaphore_fd::Device>;
-    pub fn drm_format_modifier(&self) -> Option<&ash::ext::image_drm_format_modifier::Device>;
-    pub fn memory_type_index(
-        &self,
-        type_bits: u32,
-        properties: vk::MemoryPropertyFlags,
-    ) -> Option<u32>;
-    pub fn format_modifiers(
-        &self,
-        format: vk::Format,
-        features: vk::FormatFeatureFlags2,
-    ) -> Vec<ModifierProperties>;
-    pub fn supports_dmabuf_image(
-        &self,
-        format: vk::Format,
-        modifier: u64,
-        usage: vk::ImageUsageFlags,
-        extent: vk::Extent2D,
-    ) -> bool;
-    pub fn pipeline_cache(&self) -> vk::PipelineCache;
-    pub fn save_pipeline_cache(&self) -> Result<()>;
-    pub fn wait_idle(&self) -> Result<()>;
-}
-
-// crates/vk/src/drm.rs
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct DrmNode {
-    pub major: u32,
-    pub minor: u32,
-}
-
-impl DrmNode {
-    pub fn from_dev_t(dev: u64) -> DrmNode;
-    pub fn from_dev_t_bytes(bytes: &[u8]) -> Option<DrmNode>;
-    pub fn dev_t(self) -> u64;
-    pub fn from_path(path: &Path) -> io::Result<DrmNode>;
-    pub fn is_render(self) -> bool;
-    pub fn render_node_path(self) -> io::Result<PathBuf>;
-}
-
-pub struct DrmDevice { /* private */ }
-
-impl DrmDevice {
-    pub fn open(node: DrmNode) -> io::Result<DrmDevice>;
-    pub fn open_path(path: &Path) -> io::Result<DrmDevice>;
-    pub fn fd(&self) -> BorrowedFd<'_>;
-    pub fn node(&self) -> DrmNode;
-    pub fn supports_syncobj_timeline(&self) -> bool;
-}
-
-pub struct Syncobj { /* private */ }
-
-impl Syncobj {
-    pub fn create(device: &DrmDevice) -> io::Result<Syncobj>;
-    pub fn import(device: &DrmDevice, fd: BorrowedFd<'_>) -> io::Result<Syncobj>;
-    pub fn export(&self) -> io::Result<OwnedFd>;
-    pub fn handle(&self) -> u32;
-    pub fn import_sync_file(&self, point: u64, sync_file: BorrowedFd<'_>) -> io::Result<()>;
-    pub fn export_sync_file(&self, point: u64) -> io::Result<OwnedFd>;
-    pub fn signal(&self, point: u64) -> io::Result<()>;
-    pub fn query(&self) -> io::Result<u64>;
-    pub fn wait(
-        &self,
-        point: u64,
-        timeout: Option<Duration>,
-        wait_for_submit: bool,
-    ) -> io::Result<bool>;
-    pub fn signal_eventfd(
-        &self,
-        point: u64,
-        eventfd: BorrowedFd<'_>,
-        available: bool,
-    ) -> io::Result<()>;
-}
-
-pub mod sync_file {
-    pub fn merge(a: BorrowedFd<'_>, b: BorrowedFd<'_>) -> io::Result<OwnedFd>;
-    pub fn wait(fd: BorrowedFd<'_>, timeout: Option<Duration>) -> io::Result<bool>;
-}
-
-pub mod dmabuf_sync {
-    pub fn export_sync_file(dmabuf: BorrowedFd<'_>, write: bool) -> io::Result<OwnedFd>;
-    pub fn import_sync_file(
-        dmabuf: BorrowedFd<'_>,
-        sync_file: BorrowedFd<'_>,
-        write: bool,
-    ) -> io::Result<()>;
-}
-
-// crates/vk/src/format.rs
-pub const DRM_FORMAT_MOD_LINEAR: u64 = 0;
-pub const DRM_FORMAT_MOD_INVALID: u64 = 0x00ff_ffff_ffff_ffff;
-
-pub const fn fourcc_code(a: u8, b: u8, c: u8, d: u8) -> u32;
-
-pub mod fourcc {
-    pub const ARGB8888: u32 = fourcc_code(b'A', b'R', b'2', b'4');
-    pub const XRGB8888: u32 = fourcc_code(b'X', b'R', b'2', b'4');
-    pub const ABGR8888: u32 = fourcc_code(b'A', b'B', b'2', b'4');
-    pub const XBGR8888: u32 = fourcc_code(b'X', b'B', b'2', b'4');
-    pub const ARGB2101010: u32 = fourcc_code(b'A', b'R', b'3', b'0');
-    pub const XRGB2101010: u32 = fourcc_code(b'X', b'R', b'3', b'0');
-    pub const ABGR2101010: u32 = fourcc_code(b'A', b'B', b'3', b'0');
-    pub const XBGR2101010: u32 = fourcc_code(b'X', b'B', b'3', b'0');
-    pub const ABGR16161616F: u32 = fourcc_code(b'A', b'B', b'4', b'H');
-    pub const XBGR16161616F: u32 = fourcc_code(b'X', b'B', b'4', b'H');
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct FormatInfo {
-    pub fourcc: u32,
-    pub vk_format: vk::Format,
-    pub has_alpha: bool,
-    pub opaque: u32,
-    pub bytes_per_pixel: u32,
-}
-
-pub fn format_info(fourcc: u32) -> Option<FormatInfo>;
-
-pub fn formats() -> &'static [FormatInfo];
-
-pub fn shm_format(fourcc: u32) -> u32;
-
-// crates/vk/src/image.rs
-#[derive(Debug)]
-pub struct DmabufPlane {
-    pub fd: OwnedFd,
-    pub offset: u32,
-    pub stride: u32,
-}
-
-#[derive(Debug)]
-pub struct Dmabuf {
-    pub width: u32,
-    pub height: u32,
-    pub fourcc: u32,
-    pub modifier: u64,
-    pub planes: Vec<DmabufPlane>,
-}
-
-impl Dmabuf {
-    pub fn try_clone(&self) -> io::Result<Dmabuf>;
-}
-
-#[derive(Clone, Debug)]
-pub struct ImageDesc {
-    pub width: u32,
-    pub height: u32,
-    pub format: vk::Format,
-    pub usage: vk::ImageUsageFlags,
-    pub modifiers: Vec<u64>,
-    pub exportable: bool,
-    pub host_visible: bool,
-    pub mip_levels: u32,
-}
-
-pub struct Image {
-    pub raw: vk::Image,
-    pub view: vk::ImageView,
-    pub format: vk::Format,
-    pub extent: vk::Extent2D,
-    pub modifier: Option<u64>,
-    pub mip_levels: u32,
-    /* private fields */
-}
-
-impl Image {
-    pub fn new(ctx: &Context, desc: &ImageDesc) -> Result<Image>;
-    pub fn import_dmabuf(
-        ctx: &Context,
-        dmabuf: &Dmabuf,
-        usage: vk::ImageUsageFlags,
-    ) -> Result<Image>;
-    pub fn export_dmabuf(&self) -> Result<Dmabuf>;
-    pub fn mapped(&self) -> Option<(&[u8], usize)>;
-    pub fn context(&self) -> &Context;
-}
-
-pub struct Buffer {
-    pub raw: vk::Buffer,
-    pub size: u64,
-    /* private fields */
-}
-
-impl Buffer {
-    pub fn new(
-        ctx: &Context,
-        size: u64,
-        usage: vk::BufferUsageFlags,
-        host_visible: bool,
-    ) -> Result<Buffer>;
-    pub fn write(&self, offset: u64, data: &[u8]);
-    pub fn read(&self, offset: u64, out: &mut [u8]);
-    pub fn device_address(&self) -> vk::DeviceAddress;
-}
-
-// crates/vk/src/sync.rs
-pub struct TimelineSemaphore {
-    pub raw: vk::Semaphore,
-    /* private fields */
-}
-
-impl TimelineSemaphore {
-    pub fn new(ctx: &Context, initial: u64) -> Result<TimelineSemaphore>;
-    pub fn value(&self) -> Result<u64>;
-    pub fn wait(&self, value: u64, timeout: Option<Duration>) -> Result<bool>;
-    pub fn signal(&self, value: u64) -> Result<()>;
-}
-
-pub struct BinarySemaphore {
-    pub raw: vk::Semaphore,
-    /* private fields */
-}
-
-impl BinarySemaphore {
-    pub fn new(ctx: &Context, exportable: bool) -> Result<BinarySemaphore>;
-    pub fn export_sync_file(&self) -> Result<OwnedFd>;
-    pub fn import_sync_file(&self, fd: OwnedFd) -> Result<()>;
-}
-
-pub struct Fence {
-    pub raw: vk::Fence,
-    /* private fields */
-}
-
-impl Fence {
-    pub fn new(ctx: &Context, signaled: bool) -> Result<Fence>;
-    pub fn wait(&self, timeout: Option<Duration>) -> Result<bool>;
-    pub fn is_signaled(&self) -> Result<bool>;
-    pub fn reset(&self) -> Result<()>;
-}
-
-// crates/vk/src/command.rs
-pub struct CommandPool {
-    pub raw: vk::CommandPool,
-    /* private fields */
-}
-
-impl CommandPool {
-    pub fn new(ctx: &Context, queue_family: u32) -> Result<CommandPool>;
-    pub fn allocate(&self) -> Result<vk::CommandBuffer>;
-    pub fn free(&self, buffers: &[vk::CommandBuffer]);
-}
-
-pub fn one_shot<R>(ctx: &Context, record: impl FnOnce(vk::CommandBuffer) -> R) -> Result<R>;
-
-// crates/vk/src/testing.rs
-pub fn lavapipe_icd() -> Option<PathBuf>;
-
-pub unsafe fn use_lavapipe() -> bool;
-```
-
-Tests (lavapipe, `harness = false`): context creation, memory types, a
-render-target image cleared and read back through a host-visible buffer,
-timeline semaphore wait/signal, binary semaphore sync-file export after a
-submit (when lavapipe supports `SYNC_FD`; skip otherwise), format table
-round trips. Syncobj tests run only when a render node exists
-(`/dev/dri/renderD*`) and open it read-write; they create, signal, query,
-wait and test `signal_eventfd` (no GPU work needed).
-
-Public additions as built (nothing above changed):
-`context::default_pipeline_cache_path() -> Option<PathBuf>` (re-exported;
-`$XDG_CACHE_HOME/hypertk/pipeline-cache.bin`, else under `$HOME/.cache`),
-`BinarySemaphore::try_export_sync_file() -> Result<Option<OwnedFd>>`
-(`None`: the driver exported an already signalled payload as fd -1, which
-the spec allows; `export_sync_file` then fails with `Error::Unsupported`),
-and `format::fourcc_for_vk_format(vk::Format) -> Option<u32>`.
+The memory policy (render-target pools, `Context::trim_memory`, `Context::memory_stats`) is hyperwm-vulkan's;
+`hypertk_render::Renderer::trim` calls `trim_memory`, and the leak tests (`crates/render/tests/offscreen_pool.rs`,
+`transient_render_targets.rs`) measure with `memory_stats`.
 
 ## 5. `hypertk-shaders`
 
@@ -1707,9 +1310,9 @@ walk order and states, skipping by area.
 
 ## 7. `hypertk-render`
 
-Renders a `Scene` into a `hypertk_vk::Image` with dynamic rendering.
+Renders a `Scene` into a `hyperwm_vulkan::Image` with dynamic rendering.
 
-- **What it needs**: from `hypertk-vk` the context, images, command pools
+- **What it needs**: from `hyperwm-vulkan` the context, images, command pools
   and semaphores; from `hypertk-text` `GlyphKey` and `Rasterizer` to fill its
   atlases (it owns one `Rasterizer`); from `hypertk-shaders` its own shaders
   compiled in its `build.rs` and the tables of shader nodes.
@@ -1729,7 +1332,8 @@ Renders a `Scene` into a `hypertk_vk::Image` with dynamic rendering.
   consecutive nodes of the same pipeline into instanced draws, renders
   `Layer`s into pooled offscreen images first (effects: dual Kawase blur at
   the layer's scale, analytic rectangular shadows, drop shadows from the
-  layer's blurred alpha, colorise, mask), ends with the transition to
+  layer's blurred alpha, colorise, mask; see Offscreen pool below), ends
+  with the transition to
   `final_layout` (releasing to the foreign family when `foreign`), and
   submits with `wait`/`signal` plus an internal timeline semaphore for
   frame-in-flight tracking.
@@ -1762,13 +1366,38 @@ Renders a `Scene` into a `hypertk_vk::Image` with dynamic rendering.
 - **Text**: glyphs are positioned at `round(x × scale × 4) / 4` buffer
   pixels (four subpixel bins); the integer part positions the quad. Atlas
   pages are `atlas_size²`, R8 and RGBA8, packed with a skyline packer,
-  evicted least-recently-used per page when full.
+  evicted least-recently-used per page when full (at most four pages per
+  format); pages unused for 600 frames are freed.
+- **Offscreen pool**: layer passes, drop-shadow images and blur levels
+  render into pooled RGBA8 images. A pass asks for its size; the pool hands
+  out the smallest free image (not used in this frame) at least that large
+  and at most twice the bucketed area, else allocates one of the bucketed
+  size: each side rounded up to a multiple of an eighth of the largest power
+  of two not above it (step 16 to 256 texels, under 12.5 % larger), so the
+  sizes an animation passes through share images. A pass renders into the
+  top-left texels of its size; blur passes and layer composites (image flag
+  16, `params.xy` = the pass's size) map their coordinates onto that area
+  and clamp them to its edge texels, which is exactly what clamp-to-edge
+  sampling of an image of that size gives (the render references are
+  unchanged). Every frame, before acquiring its images, trims the pool:
+  images the GPU is done with are freed when unused for 30 frames or for
+  one second (`Renderer::IDLE_TRIM_AFTER`; frames stop when the windows are
+  idle, so the frame count alone would keep them), and beyond a budget of
+  256 MiB the least recently used ones go too, except those of the last 8
+  frames. `Renderer::trim` does the same between frames (windows call it
+  from an idle timer, see section 15), `Renderer::release_offscreen` frees
+  every image the GPU is done with however recently used (a window's
+  surface went away), and `Renderer::offscreen_stats` reports the pool's
+  image count and texel bytes. Before this (2026-12-27) the pool reused
+  only images of exactly the requested size and `trim` was never called,
+  so every size an animated popup, shade or overlay passed through stayed
+  allocated until the process exited.
 
 ```rust
 // crates/render/src/lib.rs
 #[derive(Debug)]
 pub enum Error {
-    Vulkan(hypertk_vk::Error),
+    Vulkan(hyperwm_vulkan::Error),
     Unsupported(String),
 }
 
@@ -1778,8 +1407,8 @@ impl fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
-impl From<hypertk_vk::Error> for Error {
-    fn from(e: hypertk_vk::Error) -> Error;
+impl From<hyperwm_vulkan::Error> for Error {
+    fn from(e: hyperwm_vulkan::Error) -> Error;
 }
 
 impl From<vk::Result> for Error {
@@ -1871,9 +1500,37 @@ impl Renderer {
         clear: Color,
         fonts: &FontDb,
     ) -> Result<Vec<u8>, Error>;
+    /// Frees pooled offscreen images unused for 30 frames or
+    /// `IDLE_TRIM_AFTER`, the least recently used ones beyond the budget,
+    /// atlas pages unused for 600 frames and dropped textures the GPU is
+    /// done with (every frame does this too).
     pub fn trim(&mut self);
+    /// After this long without frames, `trim` frees every pooled
+    /// offscreen image (one second).
+    pub const IDLE_TRIM_AFTER: Duration;
+    /// Frees every pooled offscreen image the GPU is done with.
+    pub fn release_offscreen(&mut self);
+    pub fn offscreen_stats(&self) -> OffscreenStats;
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct OffscreenStats {
+    /// Pooled images, in use or kept for reuse.
+    pub images: usize,
+    /// Their texel bytes (width × height × 4).
+    pub bytes: u64,
 }
 ```
+
+Offscreen pool test (`tests/offscreen_pool.rs`, lavapipe, or the real GPU
+with `HYPERTK_TEST_REAL_GPU=1`, `harness = false`): a popup with a drop
+shadow over a blurred shade opens and closes four times with a new size
+every frame, rendered with `render` (frames in flight, no manual `trim`);
+the pool must stay within 64 images and 16 MiB, hold nothing after the
+popup closed and one frame after an idle second, hold nothing after an idle
+`trim`, and the suballocator must be back at its size before the
+animation. A blurred and shadowed layer drawn into the larger images a
+bigger scene left must match a fresh renderer's output.
 
 Render tests (lavapipe, `harness = false`, `render_to_pixels`): a solid
 rectangle, rounded corners and a border, a linear and a radial gradient,
@@ -2470,7 +2127,7 @@ of Mesa's `wsi_common_wayland.c` and `wsi_common_drm.c` (MIT) ported onto
 #[derive(Debug)]
 pub enum Error {
     Io(io::Error),
-    Vulkan(hypertk_vk::Error),
+    Vulkan(hyperwm_vulkan::Error),
     Bind(BindError),
     NoFormat,
 }
@@ -2485,8 +2142,8 @@ impl From<io::Error> for Error {
     fn from(e: io::Error) -> Error;
 }
 
-impl From<hypertk_vk::Error> for Error {
-    fn from(e: hypertk_vk::Error) -> Error;
+impl From<hyperwm_vulkan::Error> for Error {
+    fn from(e: hyperwm_vulkan::Error) -> Error;
 }
 
 impl From<BindError> for Error {
@@ -2641,15 +2298,15 @@ Tests: format-table parsing and modifier intersection on synthetic data;
 the shm path end to end against HyperWM's server core (the test server binds
 `wl_compositor`, `wl_shm`, reads the committed pixels back, as
 HyperWM's `client_server_roundtrip` does) with a lavapipe context; the
-dmabuf and explicit-sync paths in a rig test (`#[ignore]`, Hyprland nested in
+dmabuf and explicit-sync paths in a rig test (`#[ignore]`, HyperWM nested in
 labwc).
 
 As built: the dmabuf and explicit-sync paths run against the same
 in-process test compositor on the real GPU (`tests/dmabuf.rs`,
 `harness = false`), only when `HYPERTK_TEST_REAL_GPU=1` (it prints
 "skipped" and passes otherwise; never several GPU tests at once). The rig
-test against Hyprland is not written yet. `hypertk-vk`'s `tests/real_gpu.rs`
-uses the same variable.
+test against HyperWM is not written yet. HyperTK's other GPU tests
+use the same variable (`hypertk_render::testing`).
 
 Batch 2 (additive, by `hypertk`'s group C): `pub fn destroy(self)` on
 `PresentSurface` destroys the buffers, the viewport, the fractional scale,
@@ -3688,6 +3345,10 @@ impl GlobalList {
 ## 12. `hypertk-gvariant`
 
 GVariant written from the specification (GLib is LGPL: ideas only).
+Besides dconf it is the value currency of the toolkit's `Setting<T>`: every
+settings backend hands values over as `Variant`s (the luaconf backend
+converts with `hypertk_luaconf::value::Value::{to_variant, from_variant}`
+and the catalogue's types; docs/api/hypertk.md section 11).
 
 - **Types**: the full type grammar (`b y n q i u x t h d s o g v`, `m`, `a`,
   tuples, dict entries `{kv}` with a basic key, and the indefinite `* ? r`
@@ -3956,6 +3617,33 @@ databases, our reader reads databases GLib's `dconf compile` writes.
 dconf and GSettings, compatible with GLib's tools, written from the formats
 and the D-Bus protocol (dconf and GLib are LGPL: ideas only).
 
+Settings since fleet 5: HyperDE's own settings live in Lua files
+(`hypertk-luaconf`, `hypertk-luaedit`; ARCHITECTURE.md section 13), and the
+toolkit's `Setting<T>` is generic over a backend:
+`hypertk::settings::LuaSettings` for a program's Lua settings and state
+file, and this crate's `Settings` for what stays in dconf (the keys GTK
+applications read, which the shell's bridge writes, and the proxy
+password). In the `hypertk` crate
+everything that uses this crate (`App::dconf`, `App::watch_dconf`,
+`App::settings`, `Setting::new`, `Setting::with_watcher`, `DconfKey`, the
+`hypertk::dconf` re-export) sits behind the feature `dconf`, on by
+default; `cargo check -p hypertk --no-default-features` builds without it.
+The API, the writer service and the schema compiler below are unchanged.
+There is no migration from dconf: no program reads its settings from dconf
+any more. What still uses this crate at run time: the shell's GTK bridge
+and the proxy password (writes through `Client` and `Changeset`), HyperWM's
+cursor sync (it writes `cursor-theme` and `cursor-size`) and the settings
+application's icon theme (a read); the last two look up GNOME's installed
+`org.gnome.desktop.interface` through `SchemaSource`. The XML schema
+compiler (`parse_schema_xml`, `apply_override`, `compile`, `compile_dir`)
+serves only tests, which compile small schemas into a temporary directory
+(this crate's, `hypertk`'s `tk_items_settings` and HyperWM's
+`cursor_manager` and `overview_theme`). The writer service runs only in
+tests and rigs: in process (this crate's bus tests, `tk_items_settings`,
+the shell's and the settings application's test helpers) and as
+`hypertk-dconf-service` in the rig with `--dconf` (`RigOptions::dconf`),
+which the shell's bridge rig uses (section 16).
+
 - **Paths and profiles**: `DconfPaths` from the environment; `Profile::load`
   as dconf: `$DCONF_PROFILE` (name or absolute path), else the profile file
   `user` in `<sysconf>/dconf/profile/`, then `<data_dir>/dconf/profile/`,
@@ -3979,7 +3667,10 @@ and the D-Bus protocol (dconf and GLib are LGPL: ideas only).
   return the tag. Results and notifications go back through a queue and the
   eventfd. Own writes are applied to a local overlay at once and dropped
   when the `Notify` with their tag arrives (or the call failed:
-  `take_error`).
+  `take_error`). Every read (`read`, `read_default`, `list`) refreshes the
+  engine first, as libdconf checks the invalidation flag on every read, so
+  another writer's change is read at once, before its `Notify` is
+  dispatched; the change events stay queued for `dispatch`.
 - **Service**: owns `ca.desrt.dconf` (replacing existing: no; fail when
   owned), serves `/ca/desrt/dconf/Writer/<name>` with `Init` and `Change`,
   emits `Notify(prefix, paths, tag)` from the object, tags are
@@ -4002,20 +3693,12 @@ and the D-Bus protocol (dconf and GLib are LGPL: ideas only).
   `CompiledSchemas` reads both ours and GLib's files.
 - **Settings**: GSettings semantics on a `Client` (user value valid for the
   key → it, else the default; ranges and choices enforced on `set`).
-- **Migration**: `migrate` maps old settings through a caller-supplied
-  function in one change set guarded by a marker key; the mapping table is
-  hyper-shell's (later). `MigrationSources::locate` knows the QML shell's
-  locations: `$HYPER_SHELL_CONFIG_DIR/settings.json`, else
-  `$XDG_CONFIG_HOME/hyperde/hyper-shell/settings.json`, else
-  `$XDG_CONFIG_HOME/hyper-shell/settings.json`; HyperDE's directory
-  `$XDG_CONFIG_HOME/hyperde`.
 
 ```rust
 // crates/dconf/src/lib.rs
 pub mod changeset;
 pub mod client;
 pub mod engine;
-pub mod migrate;
 pub mod paths;
 pub mod profile;
 pub mod schema;
@@ -4310,43 +3993,6 @@ impl Settings {
     pub fn get_enum(&self, key: &str) -> Result<i32, SettingsError>;
     pub fn key_for_path<'a>(&self, path: &'a str) -> Option<&'a str>;
 }
-
-// crates/dconf/src/migrate.rs
-#[derive(Clone, Debug, PartialEq, Eq, Default)]
-pub struct MigrationSources {
-    pub settings_json: Option<PathBuf>,
-    pub hyperde_dir: Option<PathBuf>,
-}
-
-impl MigrationSources {
-    pub fn locate(config_home: &Path, hyper_shell_config_dir: Option<&Path>) -> MigrationSources;
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub enum OldSetting<'a> {
-    Json {
-        path: &'a str,
-        value: &'a serde_json::Value,
-    },
-    File {
-        path: &'a Path,
-        content: &'a [u8],
-    },
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Default)]
-pub struct MigrationReport {
-    pub already_done: bool,
-    pub written: Vec<String>,
-    pub skipped: Vec<String>,
-}
-
-pub fn migrate(
-    client: &Client,
-    sources: &MigrationSources,
-    marker_key: &str,
-    map: &dyn Fn(&OldSetting<'_>) -> Vec<(String, Variant)>,
-) -> io::Result<MigrationReport>;
 ```
 
 Tests: profile parsing and lookup; engine over databases written by our
@@ -4361,8 +4007,7 @@ from the test binary's sibling `hypertk-dconf-service` via
 read`/`dconf write`/`gsettings get` against our service and files when they
 are installed (skipped otherwise); schema compilation compared with
 `glib-compile-schemas` output by reading both with `CompiledSchemas` (and
-`gsettings --schemadir` reading ours); migration with a fixture
-`settings.json`.
+`gsettings --schemadir` reading ours).
 
 ## 15. `hypertk` and `hypertk-demo`
 
@@ -4385,7 +4030,7 @@ its rig tests are in 15.2.
 
 - **App::new**: `EventLoop::new()` first; `Connection::connect`;
   `GlobalList::new`; register `WaylandSource` with the loop; `PresentContext`;
-  `hypertk_vk::Context::new(&present.vulkan_options())` with
+  `hyperwm_vulkan::Context::new(&present.vulkan_options())` with
   `application_name = app_id`, `pipeline_cache_path =
   $XDG_CACHE_HOME/hypertk/pipeline-cache.bin`, `allow_software = true`;
   `Renderer::new`; `FontDb::load_system_fonts`; `Seat::new`. `run` saves the
@@ -4426,7 +4071,7 @@ pub use hypertk_render as render;
 pub use hypertk_scene as scene;
 pub use hypertk_shaders as shaders;
 pub use hypertk_text as text;
-pub use hypertk_vk as vk;
+pub use hyperwm_vulkan as vk;
 pub use hypertk_wayland_client as wayland_client;
 
 pub const VERSION: &str = "0.0.1";
@@ -4435,7 +4080,7 @@ pub const VERSION: &str = "0.0.1";
 pub enum Error {
     Io(io::Error),
     Bind(BindError),
-    Vulkan(hypertk_vk::Error),
+    Vulkan(hyperwm_vulkan::Error),
     Present(hypertk_present::Error),
     Render(hypertk_render::Error),
 }
@@ -4454,8 +4099,8 @@ impl From<BindError> for Error {
     fn from(e: BindError) -> Error;
 }
 
-impl From<hypertk_vk::Error> for Error {
-    fn from(e: hypertk_vk::Error) -> Error;
+impl From<hyperwm_vulkan::Error> for Error {
+    fn from(e: hyperwm_vulkan::Error) -> Error;
 }
 
 impl From<hypertk_present::Error> for Error {
@@ -4494,7 +4139,7 @@ impl App {
     pub fn event_loop(&self) -> EventLoop;
     pub fn connection(&self) -> Connection;
     pub fn globals(&self) -> Rc<GlobalList>;
-    pub fn vulkan(&self) -> hypertk_vk::Context;
+    pub fn vulkan(&self) -> hyperwm_vulkan::Context;
     pub fn fonts(&self) -> Rc<RefCell<FontDb>>;
     pub fn renderer(&self) -> Rc<RefCell<Renderer>>;
     pub fn seat(&self) -> Rc<Seat>;
@@ -4612,7 +4257,7 @@ Helpers for the rig, which has no input devices:
   `up`, `click` (left button), `wait MS`, `scroll N` (N wheel notches,
   positive down: `axis_source` wheel and `axis_discrete` with 15 per notch,
   then `frame`), `drag X0 Y0 X1 Y1 MS` (press, straight motion in 8 ms
-  steps over MS milliseconds, release: a fling when fast). Hyprland sends
+  steps over MS milliseconds, release: a fling when fast). HyperWM sends
   `wl_pointer.enter` to a client only on a motion after the client bound
   its pointer, so scripts start with `wait 300` and a move.
 - `hypertk-keyboard [--layout L] [--variant V] (type TEXT | key CHORD |
@@ -4640,8 +4285,8 @@ left with 40-pixel margins, keyboard on demand, namespace
   `source_colors_from_rgba`, `scheme_for`); the built-in seed
   (`assets/seed.png`, 64×64 `#6750A4` in a grey frame) gives Material 3's
   baseline scheme; the seed is shown as an `Image` with five swatches;
-- a workspace indicator (five cells) following `hypertk-svc-hyprland`'s
-  `Hyprland::active_workspace`;
+- a workspace indicator (five cells) following `hypertk-svc-hyperwm`'s
+  `Hyperwm::active_workspace`;
 - a button that opens a `PopupWindow` (grab; dismissed by a click
   outside), a button that toggles a spring Behavior (stiffness 50,
   damping ratio 0.5) on a ball's `x` and a 2 s linear Behavior on a bar's
@@ -4664,7 +4309,7 @@ the command line and that the built-in seed gives the baseline scheme
 The rig tests:
 
 - `tests/rig_e2e.rs` (`#[ignore]`, run with
-  `HYPERTK_RIG_HYPRLAND=<Hyprland> cargo test -p hypertk-demo --test
+  `HYPERTK_RIG_HYPERWM=<hyperwm> cargo test -p hypertk-demo --test
   rig_e2e -- --ignored`; it starts its own rig): `demo_in_the_rig` starts
   a rig with a 1280×720 output at scale 1 and a 1920×1080 output at scale
   1.5, shows the demo on each, checks screenshots at known pixels (outside
@@ -4675,7 +4320,7 @@ The rig tests:
   `demo_quits_after_its_seconds` runs it with `--seconds 3` and checks
   that it exits 0.
 - `tests/rig_gallery.rs` (`#[ignore]`, run inside the rig:
-  `HYPERTK_RIG_HYPRLAND=<Hyprland> cargo xtask rig run -- cargo test
+  `HYPERTK_RIG_HYPERWM=<hyperwm> cargo xtask rig run -- cargo test
   --offline -p hypertk-demo --test rig_gallery -- --ignored`; with
   `VK_DRIVER_FILES=<lavapipe's ICD>` in front the gallery runs on Mesa's
   software device). The tests install 60 fixture applications into the
@@ -4689,10 +4334,10 @@ The rig tests:
   in 64 ms flings within 25 % of Android's spline distance and settles),
   `text_input_typing_selection_copy_and_paste` (us and pl text through the
   virtual keyboard, Shift+Home selection drawn in `primary`, Ctrl+C, End,
-  Ctrl+V through Hyprland's data device),
-  `workspace_indicator_follows_hyprctl_dispatch` (`hyprctl dispatch
-  'hl.dsp.focus({ workspace = N })'`, Hyprland 0.57's Lua form of
-  `dispatch workspace N`), `popup_opens_on_click_and_closes_on_click_outside`,
+  Ctrl+V through HyperWM's data device),
+  `workspace_indicator_follows_hyperctl_dispatch` (`hyperctl dispatch
+  workspace N`, HyperWM's classic dispatch syntax, after `hyperctl
+  dispatch focusmonitor NAME` gives the gallery's output the focus), `popup_opens_on_click_and_closes_on_click_outside`,
   `behaviors_and_a_spring_across_frames` (the spring's overshoot and peak
   time against a damped oscillator's step response, the tween's linear
   progress per frame, motion between screenshots),
@@ -4716,7 +4361,7 @@ The rig tests:
   watcher when none runs), the first MPRIS player, UPower's display device
   on the system bus with a bar, an idle watch of 2 s honouring inhibitors
   (with `--inhibit-idle` an `IdleInhibitor` on the window, made 500 ms
-  after its first drawn frame: Hyprland judges the surface's visibility at
+  after its first drawn frame: HyperWM judges the surface's visibility at
   `create_inhibitor`), the clipboard's text (`DataControl`) and the
   backlights (`hypertk-svc-hardware`, read only). It logs every report at
   `info` (`toplevel added: APP_ID TITLE`, `thumbnail: frame N WxH via
@@ -4752,7 +4397,7 @@ hyper-shell-rust's xtask uses by path (`hypertk-xtask = { path =
 hyper-shell-rust's xtask passes every task it does not know to
 `cli::run` (so `cargo xtask rig ...` works there with that workspace's
 `target/rig/`) and adds `shell` and `compare` on the library's `Rig`
-(`Rig::start`, `command`, `hyprctl`, `screenshot`, `state_dir`,
+(`Rig::start`, `command`, `hyperctl`, `screenshot`, `state_dir`,
 `dbus_address`, `find_program`): both shells in the rig for comparison
 (its docs/SHELL.md, section 19).
 
@@ -4763,6 +4408,7 @@ hyper-shell-rust's xtask passes every task it does not know to
   xtask crate (`tests/license.rs`: `check_workspace(workspace root)` is
   empty), so `cargo test --workspace` fails on a bad dependency.
 - `check-glibc`: section 2 of ARCHITECTURE.md, through `glibc::command`.
+- `check-lua-features`: `cargo tree --workspace --target all -e features -i mlua --offline --locked` (the members' default features) fails when mlua has the `send` or `async` feature (`lua_features::{mlua_features, parse_features, forbidden}`); `tests/lua_features.rs` runs it on the workspace, so `cargo test --workspace` fails too.
 - `rig start [--foreground]` prints the client environment as `KEY=value`
   lines; without `--foreground` the rig keeps running after the command
   returns (state in `target/rig/<instance>/`), with it the command waits
@@ -4773,31 +4419,59 @@ hyper-shell-rust's xtask passes every task it does not know to
   runs a command in a started rig; `rig run -- <command...>` (starts the
   rig, runs the command in its environment, stops the rig, exits with the
   command's code; a watchdog stops it on ^C). Options of `start` and `run`:
-  `--renderer gles2|vulkan|pixman` (labwc's `WLR_RENDERER`; Hyprland
-  needs dmabuf from its parent, so `pixman` is refused unless
-  `--no-hyprland`), `--instance
-  NAME`, `--no-dbus`, `--no-hyprland`, `--output WxH@SCALE` (repeatable;
-  default 1280x720@1 and 1920x1080@1.5).
+  `--renderer gles2|vulkan|pixman` (labwc's `WLR_RENDERER`; HyperWM
+  needs dmabuf feedback with a GPU render node from its parent, so `pixman`
+  is refused unless `--no-hyperwm`), `--instance
+  NAME`, `--no-dbus` (no private session bus; allowed with HyperWM, which
+  keeps its settings in Lua files and needs no bus), `--dconf` (also start
+  `hypertk-dconf-service` on the private bus as the dconf writer of the
+  rig's private user database, for programs that still write dconf, such
+  as the shell's GTK bridge; needs the bus), `--no-hyperwm`, `--compositor
+  PATH`, `--output WxH@SCALE` (repeatable; default 1280x720@1 and
+  1920x1080@1.5).
 - The rig: a runtime directory `/tmp/htkr-<8 hex digits of the state
-  directory's FNV-1a hash>` (mode 0700; Hyprland's sockets under its
-  61-byte signature stay within 108 bytes), a private `HOME` and XDG
+  directory's FNV-1a hash>` (mode 0700; HyperWM's sockets, in
+  `<runtime directory>/hyperwm/<signature>/`, stay within 108 bytes even for a 62-byte signature), a private `HOME` and XDG
   directories under the state directory, `env_clear()` for every child,
   `dbus-daemon --nofork` with a session configuration written by the rig
   (no service activation), labwc (`WLR_BACKENDS=headless`, the chosen
-  renderer, `WLR_LIBINPUT_NO_DEVICES=1`, a private `rc.xml`), Hyprland
-  nested in it (`LIBSEAT_BACKEND=seatd`, `--config <state>/hyprland.lua`:
-  the outputs' `hl.monitor` rules, the backend's own `WAYLAND-1` disabled,
-  no animations, no Xwayland), then `hyprctl output create headless HTK-n`
-  per output and the monitor rules applied again (labwc's first configure
-  undoes them) until `hyprctl monitors -j` reports every mode and scale.
+  renderer, `WLR_LIBINPUT_NO_DEVICES=1`, a private `rc.xml`), HyperWM
+  nested in it (`LIBSEAT_BACKEND=seatd` with `SEATD_SOCK` naming a socket
+  that does not exist, so that it never opens a seat, and
+  `HYPERWM_NO_SD_NOTIFY=1 HYPERWM_NO_SD_VARS=1`). Every child gets private
+  settings directories, so that no program of the rig reads or writes the
+  user's settings files or packaged defaults installed on the machine:
+  `HYPERDE_CONFIG_DIR` (`<state>/hyperde/config`), `HYPERDE_STATE_DIR`
+  (`<state>/hyperde/state`) and `HYPERDE_DEFAULTS_DIR`
+  (`<state>/hyperde/defaults`, holding a comments-only `hyperwm.lua`,
+  because HyperWM reports missing packaged defaults as an error). The rig's
+  own directories are emptied at every start; directories the caller names
+  (`RigOptions::config_dir`, `settings_state_dir`, `defaults_dir`) are
+  kept, so files put there first (`hyper-shell.lua`, modules) stay. HyperWM
+  keeps its settings in Lua files (HyperWM's docs/CONFIG.md), so the rig
+  writes `<config dir>/hyperwm.lua` before the compositor starts: a header
+  comment, then `hyperwm.config{ animations = { enabled = false }, xwayland
+  = { enabled = false }, misc = { disable_dialog_check = true,
+  disable_watchdog_warning = true } }`, then one `hyperwm.add("monitors",
+  {...})` per headless output (placed left to right in logical pixels) and
+  one that disables `WAYLAND-1`, then `RigOptions::hyperwm_lua`. HyperWM's
+  watcher reloads the file by itself when a test rewrites it
+  (`write_hyperwm_config`, `append_hyperwm_config`). No dconf writer runs
+  unless `RigOptions::dconf` (`--dconf`) asks for one. Then `hyperctl
+  output create headless HTK-n` per output until `hyperctl monitors -j`
+  reports every mode and scale.
   Dropping a `Rig` from `start` tears it down; `detach` leaves it running,
   and a handle from `attach` tears it down only through `stop`.
-  Teardown: SIGTERM to Hyprland, labwc and the bus and to every process of
+  Teardown: SIGTERM to HyperWM, labwc and the bus and to every process of
   the runtime directory (found through `/proc/*/environ`, never by command
   line), SIGKILL after 5 s, then the runtime directory is removed. Programs:
-  `$HYPERTK_RIG_LABWC`, `$HYPERTK_RIG_HYPRLAND`, `$HYPERTK_RIG_HYPRCTL`
-  (else next to Hyprland), `$HYPERTK_RIG_DBUS_DAEMON`, `$HYPERTK_RIG_GRIM`,
-  else `PATH`. Clients see only `client_env()`: the rig's variables plus
+  `$HYPERTK_RIG_LABWC`, `$HYPERTK_RIG_HYPERWM`, `$HYPERTK_RIG_HYPERCTL`
+  (else next to HyperWM), `$HYPERTK_RIG_HYPERWM_DIALOG` (the dialog helper
+  HyperWM runs, `hyperwm-dialog`), and only with `--dconf`
+  `$HYPERTK_RIG_DCONF` and `$HYPERTK_RIG_DCONF_SERVICE` (the writer; else
+  `hypertk-dconf-service` in the cargo profile directory the rig program
+  runs from, so build it with `cargo build -p hypertk-dconf` before `cargo
+  xtask rig --dconf`, which builds only the xtask), `$HYPERTK_RIG_DBUS_DAEMON`, `$HYPERTK_RIG_GRIM`, else `PATH`. Clients see only `client_env()`: the rig's variables plus
   the caller's `VK_*`, `RUST_*`, `CARGO*`, `RUSTUP_*` and `HYPERTK_*`
   (with `CARGO_HOME` and `RUSTUP_HOME` made explicit); never the caller's
   `WAYLAND_DISPLAY`, `DISPLAY` or `DBUS_SESSION_BUS_ADDRESS`. The crate
@@ -4912,16 +4586,59 @@ pub struct RigOutput {
 pub struct RigOptions {
     pub workspace_root: PathBuf,
     pub outputs: Vec<RigOutput>,
-    pub hyprland: bool,
+    pub hyperwm: bool,
     pub dbus: bool,
+    /// Start `hypertk-dconf-service` on the private bus (needs `dbus`);
+    /// off by default.
+    pub dconf: bool,
+    pub dialog: Option<PathBuf>,
     pub startup_timeout_secs: u64,
     pub renderer: String,
     pub instance: String,
+    /// The program nested in labwc in place of `hyperwm` (with `hyperwm`
+    /// true; refused otherwise): the HyperWM path applies to it (the
+    /// rig's `hyperwm.lua`, the signature and display waits, output
+    /// creation); hyperctl comes from `$HYPERTK_RIG_HYPERCTL`,
+    /// else `PATH` (never "next to the binary"). `None`: HyperWM.
+    pub compositor: Option<PathBuf>,
+    /// Added to the compositor's environment after the base environment;
+    /// the protection variables (`PROTECTED_ENV`, `HYPERWM_NO_SD_*`) are
+    /// applied after them, and an entry naming one is refused
+    /// (`InvalidInput`) before anything starts.
+    pub compositor_env: Vec<(OsString, OsString)>,
+    /// Lua appended to the rig's `hyperwm.lua` after its own settings, in
+    /// HyperWM's API (`hyperwm.config{...}`, `hyperwm.bind{...}`,
+    /// `hyperwm.add("monitors", {...})`); needs HyperWM.
+    pub hyperwm_lua: String,
+    /// dconf keys (absolute paths) and GVariant text values, written in
+    /// order into the rig's private dconf database before the compositor
+    /// starts; needs `dconf`.
+    pub dconf_keys: Vec<(String, String)>,
+    /// An explicit state directory; `None`: `target/rig/<instance>`. The
+    /// runtime directory still hashes it to `/tmp/htkr-XXXXXXXX`.
+    pub state_dir: Option<PathBuf>,
+    /// `HYPERDE_CONFIG_DIR` of every child; `None`: `<state>/hyperde/config`,
+    /// emptied at every start.
+    pub config_dir: Option<PathBuf>,
+    /// `HYPERDE_STATE_DIR`; `None`: `<state>/hyperde/state`, emptied at
+    /// every start.
+    pub settings_state_dir: Option<PathBuf>,
+    /// `HYPERDE_DEFAULTS_DIR` (should hold a `hyperwm.lua`); `None`:
+    /// `<state>/hyperde/defaults` with a comments-only `hyperwm.lua`.
+    pub defaults_dir: Option<PathBuf>,
 }
+
+/// `WAYLAND_DISPLAY`, `LIBSEAT_BACKEND`, `SEATD_SOCK`, `XDG_SESSION_TYPE`,
+/// `XDG_RUNTIME_DIR`, `HOME`, `DBUS_SESSION_BUS_ADDRESS`.
+pub const PROTECTED_ENV: &[&str];
+pub const HYPERWM_CONFIG_FILE: &str = "hyperwm.lua";
 
 impl RigOptions {
     pub fn new(workspace_root: &Path) -> RigOptions;
     pub fn state_dir(&self) -> PathBuf;
+    pub fn config_dir(&self) -> PathBuf;
+    pub fn settings_state_dir(&self) -> PathBuf;
+    pub fn defaults_dir(&self) -> PathBuf;
     pub fn runtime_dir(&self) -> PathBuf;
 }
 
@@ -4943,9 +4660,42 @@ impl Rig {
         args: &[OsString],
     ) -> io::Result<std::process::ExitStatus>;
     pub fn command(&self, program: impl AsRef<OsStr>) -> Command;
-    pub fn hyprctl(&self, args: &[&str]) -> io::Result<Output>;
+    pub fn hyperctl(&self, args: &[&str]) -> io::Result<Output>;
+    /// The children's `HYPERDE_CONFIG_DIR`, `HYPERDE_STATE_DIR` and
+    /// `HYPERDE_DEFAULTS_DIR`.
+    pub fn config_dir(&self) -> PathBuf;
+    pub fn settings_state_dir(&self) -> PathBuf;
+    pub fn defaults_dir(&self) -> PathBuf;
+    /// `<config dir>/hyperwm.lua`, its text (empty when missing), an atomic
+    /// rewrite and an append of whole statements; HyperWM reloads by itself
+    /// and posts `configreloaded>>`, refusals show in `hyperctl
+    /// configerrors` as `<file>:<line>: <message>`.
+    pub fn hyperwm_config_path(&self) -> PathBuf;
+    pub fn read_hyperwm_config(&self) -> io::Result<String>;
+    pub fn write_hyperwm_config(&self, text: &str) -> io::Result<()>;
+    pub fn append_hyperwm_config(&self, lua: &str) -> io::Result<()>;
+    /// An absolute dconf key in the rig's private user database, through
+    /// the `dconf` program; only with `RigOptions::dconf`.
+    pub fn write_dconf(&self, key: &str, gvariant_text: &str) -> io::Result<()>;
+    pub fn read_dconf(&self, key: &str) -> io::Result<String>;
     pub fn screenshot(&self, output: Option<&str>, file: &Path) -> io::Result<()>;
     pub fn is_alive(&self) -> bool;
+    /// The nested compositor's pid while it is this handle's child (`None`
+    /// after `attach`, without one, or once `wait_compositor` saw it exit).
+    pub fn compositor_pid(&self) -> Option<u32>;
+    /// `kill -<signal>` (a name: `TERM`, `KILL`, `USR1`, ...) to it.
+    pub fn signal_compositor(&self, signal: &str) -> io::Result<()>;
+    /// Its exit status within `timeout`, `None` while it runs; an exited
+    /// compositor is reaped and left out of the teardown.
+    pub fn wait_compositor(&mut self, timeout: Duration) -> io::Result<Option<ExitStatus>>;
+    /// `<state>/hyperwm.out`: its standard output and error.
+    pub fn compositor_log(&self) -> PathBuf;
+    /// `$XDG_RUNTIME_DIR/hyperwm/<signature>/hyperwm.log` while it runs.
+    pub fn hyperwm_log(&self) -> Option<PathBuf>;
+    /// For a second compositor nested in labwc: the client environment
+    /// without HyperWM's display and signature, then the protection
+    /// variables with labwc's `WAYLAND_DISPLAY`.
+    pub fn parent_env(&self) -> Vec<(OsString, OsString)>;
     pub fn detach(self);
     pub fn attach(options: &RigOptions) -> io::Result<Rig>;
     pub fn stop(self) -> io::Result<()>;
@@ -4956,12 +4706,34 @@ impl Drop for Rig {
 }
 
 pub fn find_program(name: &str, override_var: &str) -> Option<PathBuf>;
+
+/// A Lua string literal: double-quoted, `\` and `"` escaped, control
+/// characters as three-digit decimal escapes (`\001`), so that a digit
+/// after one cannot extend it.
+pub fn lua_string(text: &str) -> String;
 ```
 
 Tests: `check_expression` (`MIT OR Apache-2.0` ok, `MIT AND GPL-2.0` bad,
 `(MIT OR Apache-2.0) AND Unicode-3.0` ok, `Apache-2.0 WITH LLVM-exception`
 ok, `LGPL-2.1 OR MIT` ok, `MPL-2.0` bad, `MIT/Apache-2.0` ok), the workspace
-gate, `find_program` with an override, `workspace_root`.
+gate, `find_program` with an override, `workspace_root`; the rig's options
+(`--compositor`, the defaults that keep today's rig, an explicit state
+directory), a protected variable in `compositor_env` refused, the
+protection variables last, the rig's `hyperwm.lua` (its options, the
+outputs' monitor rules and the caller's Lua in that order), `lua_string`'s
+escapes, the private settings directories (the rig's own renewed at every
+start, the caller's kept, all of them reaching every child and surviving an
+`attach`), `hyperwm_lua` needing HyperWM and `dconf_keys` needing `dconf`,
+`dconf` needing the bus, `dconf_keys` written in order (through a stand-in
+`dconf`), dconf reads and writes refused without `dconf`, `parent_env`, the
+log paths, and `wait_compositor`/`signal_compositor` on stand-in child
+processes. The rig test `tests/rig.rs` (`hyperwm_follows_the_configuration_the_rig_writes`)
+checks against the real HyperWM that it follows the rig's `hyperwm.lua` and
+the caller's Lua, that no dconf writer runs, and that its watcher reloads
+after `append_hyperwm_config`.
+
+The command line takes `--compositor PATH` and `--dconf` for `start` and
+`run`.
 
 ## 18. Batch 2 and later crates
 
@@ -4972,7 +4744,7 @@ groups tk-items, tk-interaction, tk-windows, tk-text),
 protocols). From batch 2 on, every new crate's binding interface lives in its own file,
 `docs/api/<crate>.md` (written by the batch's architects), so that parallel
 contracts never edit one file. Batch 2 adds `hypertk-anim`, `hypertk-image`,
-`hypertk-color`, `hypertk-a11y`, `hypertk-svc-hyprland` and
+`hypertk-color`, `hypertk-a11y`, `hypertk-svc-hyperwm` and
 `hypertk-svc-desktop`, and extends `hypertk` (the toolkit API), `hypertk-input`
 (keyboard text, clipboard) and `hypertk-protocols` in their sections above or
 in their own files, as the toolkit architect decides. The cross-crate items of
@@ -4994,7 +4766,7 @@ UPower, power profiles, MPRIS, the notification server, the system tray
 and DBusMenu) and `docs/api/hypertk-svc-hardware.md`
 (`hypertk-svc-hardware`: backlight, LEDs, rfkill, IIO sensors, switches,
 gamepads). It also changes, additively: `hypertk-core` (`Subscription`
-moved here from `hypertk-image`, `hypertk-svc-hyprland` and
+moved here from `hypertk-image`, `hypertk-svc-hyperwm` and
 `hypertk-svc-desktop`, which re-export it; `Registration::is_active` is
 false once the kernel dropped an inotify watch), `hypertk-protocols`
 (twelve XMLs, listed in `docs/api/hypertk-svc-wayland.md` section 3),
@@ -5045,6 +4817,18 @@ variables: `HYPERTK_LIBINPUT_QUIRKS_DIR` (the quirks directory, by default
 installs from crates/libinput/quirks), `HYPERTK_LIBINPUT_IS_DEBUG_BUILD` and
 `HYPERTK_LIBINPUT_BUILD_ROOT` (between `build.rs` and the tests' build
 directory lookup, with `HYPERTK_TEST_BUILDDIR_LOOKUP_MODE`).
+
+The desktop's settings in Lua add two crates: `hypertk-luaconf`
+(crates/luaconf: the layered settings files `hyperwm.lua`,
+`hyper-shell.lua` and `hyperde.lua` with their `<file>.d/` module
+directories; locations, plans with ranks and file checks, catalogues,
+values, per-file staging, settling and assembly, the report types, and
+with features the Lua evaluation on mlua 0.12.3 with Lua 5.5.1, the
+inotify watcher, atomic writes and the machine-written state file;
+contract `docs/api/hypertk-luaconf.md`) and `hypertk-luaedit`
+(crates/luaedit: a lossless editor for Lua 5.5 settings files with exact
+tokens and trivia, statement and setting lookups, literal span edits and
+a verifier; no dependencies; contract `docs/api/hypertk-luaedit.md`).
 
 ## 17. Upstream sources and where they go
 

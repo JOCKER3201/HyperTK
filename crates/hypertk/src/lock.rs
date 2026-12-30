@@ -27,6 +27,13 @@
 //!
 //! `Window::visible` does not unmap lock windows (the protocol needs their
 //! surfaces while locked).
+//!
+//! In embedded mode (docs/EMBEDDED.md section 5.7) there is no protocol:
+//! `lock` calls `Host::lock`, `locked` fires on `LockChanged(Locked)` (or on
+//! the next loop iteration when the compositor is locked by the shell
+//! already, as after a restart), lock windows are `lock_screen` elements of
+//! the `Overlay` layer covering their output, `unlock` calls `Host::unlock`,
+//! and an unlock by the compositor counts as `finished` (`crate::embedded`).
 
 use std::any::Any;
 use std::cell::{Cell, RefCell};
@@ -181,10 +188,14 @@ impl LockSurfaceProtocol {
     }
 }
 
-struct LockInner {
+/// The shared state of a [`SessionLock`].
+pub(crate) struct LockInner {
     app: Weak<AppInner>,
     conn: Connection,
-    protocol: LockProtocol,
+    /// The protocol lock; `None` in embedded mode.
+    protocol: Option<LockProtocol>,
+    /// Embedded mode: the lock's state.
+    embedded_state: Cell<LockState>,
     is_locked: Prop<bool>,
     locked: Signal<()>,
     finished: Signal<()>,
@@ -199,6 +210,22 @@ struct PerScreen {
 }
 
 impl LockInner {
+    fn state(&self) -> LockState {
+        match &self.protocol {
+            Some(protocol) => protocol.state(),
+            None => self.embedded_state.get(),
+        }
+    }
+
+    /// Ends the lock object (see [`LockProtocol::end`]); returns whether it
+    /// was locked.
+    fn end(&self) -> bool {
+        match &self.protocol {
+            Some(protocol) => protocol.end(),
+            None => self.embedded_state.replace(LockState::Ended) == LockState::Locked,
+        }
+    }
+
     /// Closes every lock window and drops `per_screen`.
     fn close_windows(&self) {
         self.per_screen.borrow_mut().take();
@@ -210,7 +237,7 @@ impl LockInner {
 
     fn on_finished(&self) {
         log::info!("the session lock finished");
-        let unlocked = self.protocol.end();
+        let unlocked = self.end();
         if unlocked {
             log::debug!("finished while locked: unlocked and destroyed");
         }
@@ -229,15 +256,19 @@ impl LockInner {
 
 impl Drop for LockInner {
     fn drop(&mut self) {
-        if self.protocol.state() == LockState::Locked {
+        let Some(protocol) = &self.protocol else {
+            // Embedded: the compositor's lock outlives the shell object.
+            return;
+        };
+        if protocol.state() == LockState::Locked {
             // The protocol forbids `destroy` now; without `unlock` the
             // session stays locked.
             log::warn!("the session lock was dropped while locked: the session stays locked");
-            if let Some(lock) = self.protocol.lock.borrow_mut().take() {
+            if let Some(lock) = protocol.lock.borrow_mut().take() {
                 std::mem::forget(lock);
             }
         } else {
-            self.protocol.end();
+            protocol.end();
         }
     }
 }
@@ -251,7 +282,7 @@ pub struct SessionLock {
 impl std::fmt::Debug for SessionLock {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("SessionLock")
-            .field("state", &self.inner.protocol.state())
+            .field("state", &self.inner.state())
             .finish()
     }
 }
@@ -260,21 +291,26 @@ impl SessionLock {
     /// Asks the compositor to lock the session (`Error::Bind` without
     /// `ext_session_lock_manager_v1`).
     pub fn lock(app: &App) -> Result<SessionLock, Error> {
+        if app.is_embedded() {
+            return crate::embedded::lock::lock(app);
+        }
         let manager = app.inner.lock_manager()?;
         let protocol = LockProtocol::new(&manager)
             .ok_or_else(|| Error::Io(io::Error::from(io::ErrorKind::BrokenPipe)))?;
         let inner = Rc::new(LockInner {
             app: Rc::downgrade(&app.inner),
             conn: app.inner.conn.clone(),
-            protocol,
+            protocol: Some(protocol),
+            embedded_state: Cell::new(LockState::Pending),
             is_locked: Prop::new(false),
             locked: Signal::new(),
             finished: Signal::new(),
             windows: RefCell::new(Vec::new()),
             per_screen: RefCell::new(None),
         });
+        let protocol = inner.protocol.as_ref().expect("a protocol lock");
         let weak = Rc::downgrade(&inner);
-        inner.protocol.set_locked_handler(move || {
+        protocol.set_locked_handler(move || {
             if let Some(inner) = weak.upgrade() {
                 log::info!("the session is locked");
                 batch(|| {
@@ -284,7 +320,7 @@ impl SessionLock {
             }
         });
         let weak = Rc::downgrade(&inner);
-        inner.protocol.set_finished_handler(move || {
+        protocol.set_finished_handler(move || {
             if let Some(inner) = weak.upgrade() {
                 inner.on_finished();
             }
@@ -295,6 +331,55 @@ impl SessionLock {
             return Err(Error::Io(e));
         }
         Ok(SessionLock { inner })
+    }
+
+    /// An embedded lock in `state` (`crate::embedded::lock`).
+    pub(crate) fn new_embedded(app: &App, state: LockState) -> SessionLock {
+        SessionLock {
+            inner: Rc::new(LockInner {
+                app: Rc::downgrade(&app.inner),
+                conn: app.inner.conn.clone(),
+                protocol: None,
+                embedded_state: Cell::new(state),
+                is_locked: Prop::new(false),
+                locked: Signal::new(),
+                finished: Signal::new(),
+                windows: RefCell::new(Vec::new()),
+                per_screen: RefCell::new(None),
+            }),
+        }
+    }
+
+    /// Embedded: the compositor reports the session locked by the shell.
+    pub(crate) fn embedded_locked(&self) {
+        let state = self.inner.embedded_state.get();
+        if state == LockState::Ended || self.inner.is_locked.get_untracked() {
+            return;
+        }
+        self.inner.embedded_state.set(LockState::Locked);
+        log::info!("the session is locked");
+        batch(|| {
+            self.inner.is_locked.set(true);
+            self.inner.locked.emit(());
+        });
+    }
+
+    /// Embedded: the compositor unlocked the session without this lock's
+    /// `unlock` (as the protocol's `finished`).
+    pub(crate) fn embedded_finished(&self) {
+        if self.inner.state() != LockState::Ended {
+            self.inner.on_finished();
+        }
+    }
+
+    /// A weak handle (the embedded backend's registry of locks).
+    pub(crate) fn downgrade(&self) -> Weak<LockInner> {
+        Rc::downgrade(&self.inner)
+    }
+
+    /// The lock of a weak handle.
+    pub(crate) fn upgrade(weak: &Weak<LockInner>) -> Option<SessionLock> {
+        weak.upgrade().map(|inner| SessionLock { inner })
     }
 
     /// Whether the session is locked by this lock (read-only).
@@ -314,7 +399,7 @@ impl SessionLock {
 
     /// Creates the lock window of `screen` (an error if it has one).
     pub fn lock_window(&self, screen: &Screen) -> Result<LockWindow, Error> {
-        if self.inner.protocol.state() == LockState::Ended {
+        if self.inner.state() == LockState::Ended {
             return Err(Error::Io(io::Error::new(
                 io::ErrorKind::NotConnected,
                 "the session lock ended",
@@ -339,7 +424,12 @@ impl SessionLock {
         let Some(app) = self.inner.app.upgrade().map(|inner| App { inner }) else {
             return Err(Error::Io(io::Error::from(io::ErrorKind::NotConnected)));
         };
-        if !screen.connected() || screen.wl_output().is_none() {
+        let output_known = if app.is_embedded() {
+            screen.output_id().is_some()
+        } else {
+            screen.wl_output().is_some()
+        };
+        if !screen.connected() || !output_known {
             return Err(Error::Io(io::Error::new(
                 io::ErrorKind::NotFound,
                 "the screen is gone",
@@ -377,7 +467,7 @@ impl SessionLock {
     /// Keeps a lock window on every screen; `fill` builds each one's
     /// content when it is created.
     pub fn per_screen(&self, fill: impl Fn(&LockWindow) + 'static) {
-        if self.inner.protocol.state() == LockState::Ended {
+        if self.inner.state() == LockState::Ended {
             return;
         }
         let Some(app) = self.inner.app.upgrade().map(|inner| App { inner }) else {
@@ -439,7 +529,18 @@ impl SessionLock {
 
     /// Unlocks (see the module documentation).
     pub fn unlock(&self) {
-        let unlocked = self.inner.protocol.end();
+        let embedded_app = self
+            .inner
+            .app
+            .upgrade()
+            .map(|inner| App { inner })
+            .filter(App::is_embedded);
+        if let Some(app) = &embedded_app
+            && self.inner.state() != LockState::Ended
+        {
+            crate::embedded::lock::unlock(app);
+        }
+        let unlocked = self.inner.end();
         if unlocked {
             log::info!("the session is unlocked");
         }
@@ -460,6 +561,13 @@ pub(crate) struct LockRole {
     surface: RefCell<Option<LockSurfaceProtocol>>,
 }
 
+impl LockRole {
+    /// The screen the lock window covers.
+    pub(crate) fn screen(&self) -> &Screen {
+        &self.screen
+    }
+}
+
 impl WindowRole for LockRole {
     fn attach(&self, window: &Window, surface: &Sp<CcWlSurface>) -> Result<(), Error> {
         let lock = self.lock.upgrade().ok_or_else(|| {
@@ -468,12 +576,15 @@ impl WindowRole for LockRole {
                 "the session lock is gone",
             ))
         })?;
+        let protocol = lock
+            .protocol
+            .as_ref()
+            .ok_or_else(|| Error::Io(io::Error::from(io::ErrorKind::Unsupported)))?;
         let output = self
             .screen
             .wl_output()
             .ok_or_else(|| Error::Io(io::Error::from(io::ErrorKind::NotFound)))?;
-        let lock_surface = lock
-            .protocol
+        let lock_surface = protocol
             .get_lock_surface(surface, &output)
             .ok_or_else(|| Error::Io(io::Error::from(io::ErrorKind::BrokenPipe)))?;
         let weak = window.downgrade();

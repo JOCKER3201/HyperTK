@@ -1,0 +1,14 @@
+[package]
+name = "hypertk-svc-embed"
+description = "HyperTK's compositor services in process: windows, workspaces, outputs, focus, dispatchers, gamma, idle, lock, clipboard, text input and tablet mode through hyperwm-embed's Host"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+# The contract the services read and call (types and traits only).
+hyperwm-embed.workspace = true
+# Subscriptions, as the other services hand them out.
+hypertk-core.workspace = true
+log.workspace = true

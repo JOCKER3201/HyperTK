@@ -71,11 +71,19 @@ LICENSES/BSD-3-Clause-Linux-PAM.txt
 HyperWM 0.0.1 (BSD-3-Clause) - LICENSES/BSD-3-Clause-HyperWM.txt
   hypertk-wayland-client started from HyperWM's minimal client runtime
   (crates/protocols/tests/support/client_runtime.rs); HyperTK builds on
-  HyperWM's hyperwm-utils, hyperwm-wayland-server (wire types) and
-  hyperwm-scanner as path dependencies. The input stack, crates/evdev,
+  HyperWM's hyperwm-utils, hyperwm-wayland-server (wire types),
+  hyperwm-scanner, hyperwm-vulkan (the Vulkan core shared with the
+  compositor), hyperwm-embed (the embedded backend's contract) and
+  hyperwm-xkb as path dependencies. The input stack, crates/evdev,
   crates/libinput and crates/uevent (hypertk-evdev, hypertk-libinput and
   hypertk-uevent), moved here from HyperWM on 2026-12-26 and keeps
   HyperWM's license.
+
+aquamarine 0.16.0 (BSD-3-Clause) - LICENSES/BSD-3-Clause-aquamarine.txt
+hyprgraphics 0.8.0 (BSD-3-Clause) - LICENSES/BSD-3-Clause-hyprgraphics.txt
+  HyperWM's hyperwm-vulkan, which HyperTK links as a path dependency, ports
+  parts of aquamarine's renderer and dmabuf handling and of hyprgraphics'
+  colour and pixel-format tables (Copyright (c) 2024, Hypr Development).
 
 Mesa 3D (MIT) - LICENSES/MIT-mesa.txt
   hypertk-present ports src/vulkan/wsi/wsi_common_wayland.c and
@@ -86,9 +94,10 @@ Mesa 3D (MIT) - LICENSES/MIT-mesa.txt
   genX_cmd_video.c (Copyright © 2021 Red Hat).
 
 Linux kernel DRM uapi headers (MIT) - LICENSES/MIT-linux-drm-uapi.txt
-  hypertk-vk restates structure layouts, ioctl numbers and constants of
-  include/uapi/drm/drm.h and drm_fourcc.h. The dma-buf and sync_file ioctl
-  numbers it uses are constants of the kernel's user-space interface.
+  hypertk-present's drm module restates structure layouts, ioctl numbers
+  and constants of include/uapi/drm/drm.h and drm_fourcc.h. The dma-buf and
+  sync_file ioctl numbers it uses are constants of the kernel's user-space
+  interface.
 
 Linux kernel input uapi headers (Linux 7.3.4)
   hypertk-evdev's event code and name tables (crates/evdev/src/
@@ -197,3 +206,17 @@ PipeWire 1.6.12 (MIT) - LICENSES/MIT-pipewire.txt
   constants of src/pipewire/ (core.h, node.h, device.h, port.h, link.h,
   client.h, extensions/metadata.h) and spa/include/spa/ (utils/type.h,
   param/).
+
+Lua 5.5.1 (MIT) - LICENSES/MIT-lua.txt
+  Copyright (C) 1994-2026 Lua.org, PUC-Rio. hypertk-luaconf (feature
+  eval) embeds the Lua interpreter, built from the sources that the
+  lua-src crate vendors.
+
+mlua 0.12.3 with mlua-sys 0.14.0 (MIT) - LICENSES/MIT-mlua.txt
+  Copyright (c) 2019-2021 A. Orlenko, Copyright (c) 2017 rlua.
+  hypertk-luaconf (feature eval) links mlua's bindings to the interpreter.
+
+lua-src 551.1.1 (MIT) - LICENSES/MIT-lua-src.txt
+  Copyright (c) 2020 Aleksandr Orlenko. The build helper that vendors the
+  Lua 5.5.1 sources and compiles them into hypertk-luaconf (statically
+  linked, no run-time dependency).

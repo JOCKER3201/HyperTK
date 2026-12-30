@@ -20,7 +20,8 @@
 //!   [`Column`], [`Grid`], [`Flow`]; models ([`model`]): [`Model`],
 //!   [`VecModel`]; [`Repeater`], [`Loader`], [`LazyLoader`],
 //!   [`Instantiator`] ([`repeater`]); [`Timer`] ([`timer`]); [`Setting`]
-//!   ([`settings`]);
+//!   and [`LuaSettings`] ([`settings`]); [`Shape`], the one corner radius
+//!   of every rounded element ([`shape`]);
 //! - interaction: [`TapHandler`], [`DragHandler`], [`HoverHandler`],
 //!   [`WheelHandler`], [`PointHandler`], [`LongPressHandler`]
 //!   ([`handlers`]); focus scopes, key handlers, keyboard navigation and
@@ -39,7 +40,7 @@
 //!
 //! Everything is main-thread only (`!Send`).
 
-#![forbid(unsafe_code)]
+#![deny(unsafe_code)]
 
 #[macro_use]
 mod macros;
@@ -55,6 +56,7 @@ pub mod positioners;
 pub mod reactive;
 pub mod repeater;
 pub mod settings;
+pub mod shape;
 pub mod timer;
 
 // Group B (tk-interaction): handlers, focus and keys, flickable and views,
@@ -70,6 +72,8 @@ pub mod views;
 // Group C (tk-windows): the app, windows, screens, IPC, activation.
 pub mod activation;
 pub mod app;
+pub mod embedded;
+pub mod gpu;
 pub mod ipc;
 mod layer_surface;
 pub mod layer_window;
@@ -92,20 +96,23 @@ pub mod testing;
 use std::fmt;
 use std::io;
 
+pub use gpu::vulkan as vk;
 pub use hypertk_a11y as a11y;
 pub use hypertk_anim as anim;
 pub use hypertk_core as core;
+#[cfg(feature = "dconf")]
 pub use hypertk_dconf as dconf;
 pub use hypertk_gvariant as gvariant;
 pub use hypertk_image as image;
 pub use hypertk_input as input;
+pub use hypertk_luaconf as luaconf;
+pub use hypertk_luaedit as luaedit;
 pub use hypertk_present as present;
 pub use hypertk_protocols as protocols;
 pub use hypertk_render as render;
 pub use hypertk_scene as scene;
 pub use hypertk_shaders as shaders;
 pub use hypertk_text as text;
-pub use hypertk_vk as vk;
 pub use hypertk_wayland_client as wayland_client;
 
 pub use activation::ActivationRequest;
@@ -142,7 +149,8 @@ pub use reactive::{
 pub use repeater::{Component, Delegate, Dispose, Instantiator, LazyLoader, Loader, Repeater};
 pub use screens::{Screen, Screens, per_screen};
 pub use semantics::{Accessible, Semantics};
-pub use settings::Setting;
+pub use settings::{LuaSettings, Setting};
+pub use shape::Shape;
 pub use text_input::{EchoMode, TextInput};
 pub use timer::Timer;
 pub use toplevel::{ToplevelOptions, ToplevelWindow};
@@ -172,13 +180,13 @@ pub enum Error {
     /// A required global is missing.
     Bind(hypertk_protocols::BindError),
     /// Vulkan.
-    Vulkan(hypertk_vk::Error),
+    Vulkan(gpu::Error),
     /// Presentation.
     Present(hypertk_present::Error),
     /// Rendering.
     Render(hypertk_render::Error),
-    /// Settings (dconf, schemas).
-    Settings(hypertk_dconf::SettingsError),
+    /// Settings (the Lua settings files, dconf, schemas).
+    Settings(settings::SettingError),
 }
 
 impl fmt::Display for Error {
@@ -208,8 +216,8 @@ impl From<hypertk_protocols::BindError> for Error {
     }
 }
 
-impl From<hypertk_vk::Error> for Error {
-    fn from(e: hypertk_vk::Error) -> Error {
+impl From<gpu::Error> for Error {
+    fn from(e: gpu::Error) -> Error {
         Error::Vulkan(e)
     }
 }
@@ -226,9 +234,16 @@ impl From<hypertk_render::Error> for Error {
     }
 }
 
+impl From<settings::SettingError> for Error {
+    fn from(e: settings::SettingError) -> Error {
+        Error::Settings(e)
+    }
+}
+
+#[cfg(feature = "dconf")]
 impl From<hypertk_dconf::SettingsError> for Error {
     fn from(e: hypertk_dconf::SettingsError) -> Error {
-        Error::Settings(e)
+        Error::Settings(settings::SettingError::Dconf(e))
     }
 }
 

@@ -22,7 +22,9 @@ struct Prim {
     // Border colour (premultiplied, opacity applied).
     vec4 color1;
     // (border width or shadow sigma, antialiasing, first stop, stop count);
-    // blur passes: (half texel x, half texel y, offset, unused).
+    // blur passes: (source level width, height in texels, offset, unused);
+    // layer composites (image flag 16): (layer width, height in texels,
+    // unused, unused).
     vec4 params;
     // Linear gradient: (start, end); radial: (centre, radius, unused).
     vec4 grad;

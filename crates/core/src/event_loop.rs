@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, VecDeque};
 use std::future::Future;
 use std::io;
 use std::ops::{BitAnd, BitOr};
-use std::os::fd::{BorrowedFd, OwnedFd};
+use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::path::Path;
 use std::pin::pin;
 use std::rc::{Rc, Weak};
@@ -214,7 +214,8 @@ pub(crate) struct Inner {
     timers: RefCell<BTreeMap<(Instant, u64), Weak<TimerShared>>>,
     timerfd: OwnedFd,
     timer_armed: Cell<Option<Instant>>,
-    signals: RefCell<SignalState>,
+    /// `None` for a loop that takes no signals ([`EventLoop::new_without_signals`]).
+    signals: RefCell<Option<SignalState>>,
     watches: RefCell<Option<WatchState>>,
     exec: Arc<ExecShared>,
     events: RefCell<Vec<epoll::Event>>,
@@ -287,14 +288,18 @@ impl Drop for FlagGuard<'_> {
 }
 
 impl Inner {
-    fn create() -> io::Result<Rc<Inner>> {
+    fn create(take_signals: bool) -> io::Result<Rc<Inner>> {
         let epoll = epoll::create(epoll::CreateFlags::CLOEXEC)?;
         let timerfd = timerfd_create(
             TimerfdClockId::Monotonic,
             TimerfdFlags::CLOEXEC | TimerfdFlags::NONBLOCK,
         )?;
         let exec = Arc::new(ExecShared::new()?);
-        let signals = SignalState::new()?;
+        let signals = if take_signals {
+            Some(SignalState::new()?)
+        } else {
+            None
+        };
         let inner = Rc::new(Inner {
             epoll,
             next_id: Cell::new(1),
@@ -329,8 +334,11 @@ impl Inner {
         })?;
         let exec = self.exec.clone();
         self.register_internal(self.exec.fd(), move |_| exec.drain())?;
+        let signal_fd = match self.signals.borrow().as_ref() {
+            Some(signals) => signals.fd().try_clone()?,
+            None => return Ok(()),
+        };
         let signal_weak = weak;
-        let signal_fd = self.signals.borrow().fd().try_clone()?;
         self.register_internal(&signal_fd, move |_| {
             if let Some(inner) = signal_weak.upgrade() {
                 inner.on_signals();
@@ -411,7 +419,11 @@ impl Inner {
         match key {
             Key::Fd(id) => self.fds.borrow().contains_key(&id),
             Key::Idle(id) => self.idles.borrow().iter().any(|(idle, _)| *idle == id),
-            Key::Signal(id) => self.signals.borrow().has_handler(id),
+            Key::Signal(id) => self
+                .signals
+                .borrow()
+                .as_ref()
+                .is_some_and(|signals| signals.has_handler(id)),
             Key::Watch(id) => self
                 .watches
                 .borrow()
@@ -447,7 +459,11 @@ impl Inner {
                 drop(callback);
             }
             Key::Signal(id) => {
-                let handler = self.signals.borrow_mut().remove_handler(id);
+                let handler = self
+                    .signals
+                    .borrow_mut()
+                    .as_mut()
+                    .and_then(|signals| signals.remove_handler(id));
                 drop(handler);
             }
             Key::Watch(id) => {
@@ -544,9 +560,19 @@ impl Inner {
     }
 
     fn on_signals(&self) {
-        let infos = self.signals.borrow().read();
+        let infos = self
+            .signals
+            .borrow()
+            .as_ref()
+            .map(SignalState::read)
+            .unwrap_or_default();
         for info in infos {
-            let handlers = self.signals.borrow().handlers_for(info.signal);
+            let handlers = self
+                .signals
+                .borrow()
+                .as_ref()
+                .map(|signals| signals.handlers_for(info.signal))
+                .unwrap_or_default();
             if handlers.is_empty() {
                 if matches!(info.signal, Signal::Term | Signal::Int) && self.quit.get().is_none() {
                     self.quit.set(Some(128 + info.signal.number()));
@@ -554,7 +580,12 @@ impl Inner {
                 continue;
             }
             for (id, callback) in handlers {
-                if !self.signals.borrow().has_handler(id) {
+                let registered = self
+                    .signals
+                    .borrow()
+                    .as_ref()
+                    .is_some_and(|signals| signals.has_handler(id));
+                if !registered {
                     continue;
                 }
                 if let Ok(mut callback) = callback.try_borrow_mut() {
@@ -804,9 +835,70 @@ impl EventLoop {
                 "this thread already has an event loop",
             ));
         }
-        let inner = Inner::create()?;
+        EventLoop::create(true)
+    }
+
+    /// Creates the thread's loop like [`EventLoop::new`], but one that takes
+    /// no signals: it blocks none and has no signalfd, SIGTERM and SIGINT do
+    /// not quit it, and [`EventLoop::add_signal`] fails with `Unsupported`.
+    /// For a loop that runs inside another program's loop (HyperTK's
+    /// embedded backend inside the compositor, whose own signalfd must get
+    /// SIGTERM, SIGINT and SIGCHLD).
+    pub fn new_without_signals() -> io::Result<EventLoop> {
+        EventLoop::create(false)
+    }
+
+    fn create(take_signals: bool) -> io::Result<EventLoop> {
+        if CURRENT.with(|current| current.borrow().upgrade().is_some()) {
+            return Err(io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                "this thread already has an event loop",
+            ));
+        }
+        let inner = Inner::create(take_signals)?;
         CURRENT.with(|current| *current.borrow_mut() = Rc::downgrade(&inner));
         Ok(EventLoop { inner })
+    }
+
+    /// Stops being the calling thread's loop, when it is: [`EventLoop::current`]
+    /// answers `None` and [`EventLoop::new`] may create another loop although
+    /// handles of this one still exist (caches that outlive their owner).
+    /// The loop keeps its registrations; it is simply no longer found.
+    pub fn release_current(&self) {
+        CURRENT.with(|current| {
+            let mut current = current.borrow_mut();
+            if std::ptr::eq(current.as_ptr(), Rc::as_ptr(&self.inner)) {
+                *current = Weak::new();
+            }
+        });
+    }
+
+    /// The loop's epoll descriptor, for running the loop inside another
+    /// one: it is readable whenever one of the loop's descriptors is ready,
+    /// including its timer descriptor once the earliest timer that the last
+    /// iteration armed is due. The other loop calls
+    /// [`EventLoop::dispatch`] with a zero timeout when it is readable, and
+    /// also at [`EventLoop::next_deadline`] (timers started since the last
+    /// iteration and idle callbacks do not make it readable).
+    pub fn poll_fd(&self) -> BorrowedFd<'_> {
+        self.inner.epoll.as_fd()
+    }
+
+    /// When the loop next has work without any descriptor becoming ready:
+    /// now while idle callbacks or runnable tasks are pending, else the
+    /// earliest timer deadline; `None` when there is neither. Together with
+    /// [`EventLoop::poll_fd`] it is what another loop waits for.
+    pub fn next_deadline(&self) -> Option<Instant> {
+        let inner = &*self.inner;
+        if !inner.idles.borrow().is_empty() || inner.exec.has_work() {
+            return Some(Instant::now());
+        }
+        inner
+            .timers
+            .borrow()
+            .keys()
+            .next()
+            .map(|(deadline, _)| *deadline)
     }
 
     /// The loop of the calling thread, if it has one.
@@ -976,6 +1068,13 @@ impl EventLoop {
         self.inner
             .signals
             .borrow_mut()
+            .as_mut()
+            .ok_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::Unsupported,
+                    "this event loop takes no signals",
+                )
+            })?
             .add_handler(id, signal, Rc::new(RefCell::new(callback)))?;
         Ok(Registration::new(&self.inner, Key::Signal(id)))
     }
@@ -1108,5 +1207,91 @@ mod tests {
             Readiness::READABLE | Readiness::HANGUP
         );
         assert_eq!(readiness_of(EventFlags::ERR), Readiness::ERROR);
+    }
+
+    /// Whether `fd` is readable now (a zero-timeout poll).
+    fn readable_now(fd: BorrowedFd<'_>) -> bool {
+        let mut fds = [rustix::event::PollFd::new(
+            &fd,
+            rustix::event::PollFlags::IN,
+        )];
+        let zero = rustix::event::Timespec {
+            tv_sec: 0,
+            tv_nsec: 0,
+        };
+        rustix::event::poll(&mut fds, Some(&zero)).expect("poll") == 1
+            && fds[0].revents().contains(rustix::event::PollFlags::IN)
+    }
+
+    #[test]
+    fn next_deadline_is_now_with_work_else_the_earliest_timer() {
+        let event_loop = EventLoop::new_without_signals().expect("loop");
+        assert_eq!(event_loop.next_deadline(), None, "nothing to do");
+        let later = crate::Timer::new(&event_loop, || {}).expect("timer");
+        later.start(Duration::from_secs(60));
+        let sooner = crate::Timer::new(&event_loop, || {}).expect("timer");
+        sooner.start(Duration::from_secs(30));
+        let before = Instant::now();
+        let deadline = event_loop.next_deadline().expect("a timer is pending");
+        assert!(deadline > before + Duration::from_secs(29));
+        assert!(deadline <= Instant::now() + Duration::from_secs(30));
+        let _idle = event_loop.add_idle(|| {});
+        assert!(event_loop.next_deadline().expect("an idle callback") <= Instant::now());
+        event_loop.dispatch(Some(Duration::ZERO)).expect("dispatch");
+        assert!(event_loop.next_deadline().expect("the timers") > Instant::now());
+        drop((later, sooner));
+        assert_eq!(event_loop.next_deadline(), None, "stopped timers are gone");
+    }
+
+    #[test]
+    fn the_poll_descriptor_becomes_readable_when_a_timer_is_due() {
+        let event_loop = EventLoop::new_without_signals().expect("loop");
+        let fired = Rc::new(Cell::new(0));
+        let count = fired.clone();
+        let timer =
+            crate::Timer::new(&event_loop, move || count.set(count.get() + 1)).expect("timer");
+        timer.start(Duration::from_millis(5));
+        // The iteration arms the timer descriptor.
+        event_loop.dispatch(Some(Duration::ZERO)).expect("dispatch");
+        assert!(!readable_now(event_loop.poll_fd()));
+        std::thread::sleep(Duration::from_millis(20));
+        assert!(
+            readable_now(event_loop.poll_fd()),
+            "the due timer wakes the poll descriptor"
+        );
+        event_loop.dispatch(Some(Duration::ZERO)).expect("dispatch");
+        assert_eq!(fired.get(), 1);
+        assert!(
+            !readable_now(event_loop.poll_fd()),
+            "drained by the iteration"
+        );
+    }
+
+    #[test]
+    fn a_loop_without_signals_has_no_signalfd() {
+        let event_loop = EventLoop::new_without_signals().expect("loop");
+        assert!(event_loop.inner.signals.borrow().is_none());
+        let error = event_loop.add_signal(Signal::Term, |_| {}).err();
+        assert_eq!(error.map(|e| e.kind()), Some(io::ErrorKind::Unsupported));
+    }
+
+    #[test]
+    fn a_released_loop_lets_the_thread_create_another() {
+        let first = EventLoop::new_without_signals().expect("loop");
+        assert_eq!(
+            EventLoop::new_without_signals().err().map(|e| e.kind()),
+            Some(io::ErrorKind::AlreadyExists)
+        );
+        assert!(EventLoop::current().is_some());
+        first.release_current();
+        assert!(EventLoop::current().is_none());
+        let second = EventLoop::new_without_signals().expect("a new loop after the release");
+        assert!(Rc::ptr_eq(
+            &EventLoop::current().expect("current").inner,
+            &second.inner
+        ));
+        // Releasing a loop that is not the current one changes nothing.
+        first.release_current();
+        assert!(EventLoop::current().is_some());
     }
 }

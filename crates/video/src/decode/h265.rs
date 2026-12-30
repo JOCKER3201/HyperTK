@@ -64,7 +64,7 @@ use std::collections::{BTreeMap, VecDeque};
 use std::time::Duration;
 
 use ash::vk::native::{StdVideoDecodeH265PictureInfo, StdVideoDecodeH265ReferenceInfo};
-use hypertk_vk::{ash, vk};
+use hyperwm_vulkan::{ash, vk};
 
 use crate::bitstream::h265::{
     HevcConfig, NAL_RADL_N, NAL_RADL_R, NalHeader, ParameterSets, Pps, PpsStd, SliceSegmentHeader,
@@ -95,7 +95,7 @@ type ParameterStds = (Vec<VpsStd>, Vec<SpsStd>, Vec<PpsStd>);
 fn is_fatal(error: &DecodeError) -> bool {
     matches!(
         error,
-        DecodeError::Vulkan(hypertk_vk::Error::Vulkan(vk::Result::ERROR_DEVICE_LOST))
+        DecodeError::Vulkan(hyperwm_vulkan::Error::Vk(vk::Result::ERROR_DEVICE_LOST))
             | DecodeError::NoVideoDecode
             | DecodeError::Unsupported(_)
             | DecodeError::Stalled
@@ -922,12 +922,12 @@ mod tests {
 
     #[test]
     fn errors_that_end_decoding() {
-        assert!(is_fatal(&DecodeError::Vulkan(hypertk_vk::Error::Vulkan(
+        assert!(is_fatal(&DecodeError::Vulkan(hyperwm_vulkan::Error::Vk(
             vk::Result::ERROR_DEVICE_LOST
         ))));
         assert!(is_fatal(&DecodeError::Stalled));
         assert!(is_fatal(&DecodeError::Unsupported("x".into())));
-        assert!(!is_fatal(&DecodeError::Vulkan(hypertk_vk::Error::Vulkan(
+        assert!(!is_fatal(&DecodeError::Vulkan(hyperwm_vulkan::Error::Vk(
             vk::Result::ERROR_OUT_OF_DEVICE_MEMORY
         ))));
         assert!(!is_fatal(&DecodeError::Bitstream(

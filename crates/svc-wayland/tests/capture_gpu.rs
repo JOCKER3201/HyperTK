@@ -13,9 +13,12 @@
 // - live captures over `wl_shm` against fakes on HyperWM's server core:
 //   ext-image-copy-capture (`buffer_size 4×2`, `shm_format XRGB8888`,
 //   `transform(6)`, the fake writing known pixels through the pool's fd),
-//   demand, `failed(stopped)` and session `stopped`; hyprland-toplevel-
+//   demand, `failed(stopped)` and session `stopped`; hyperwm-toplevel-
 //   export (`buffer`, `buffer_done`, `copy`, `flags(y_invert)`, `ready`) and
-//   its refusal before the first frame. The texture's pixels are read back
+//   its refusal before the first frame (HyperWM's answer for an unknown
+//   handle); a frame object the fake never makes (a safety net: HyperWM
+//   always makes it) stops the capture as `SourceGone` and gets no
+//   request. The texture's pixels are read back
 //   with `render_to_pixels` and equal the fake's with alpha 255;
 // - screenshots: the eight transforms of a 4×2 picture turned upright
 //   (expected from wlroots 0.20.2 `util/box.c` `wlr_box_transform`),
@@ -36,9 +39,10 @@ use hypertk::text::FontDb;
 use hypertk_core::geom::{Color, IRect, Rect, Region};
 use hypertk_protocols::{
     ext_image_capture_source_v1 as ext_source, ext_image_copy_capture_v1 as ext_copy,
-    hyprland_toplevel_export_v1 as hypr, wayland, wlr_screencopy_unstable_v1 as wlr,
+    hyperwm_toplevel_export_v1 as export, wayland, wlr_screencopy_unstable_v1 as wlr,
     xdg_output_unstable_v1 as xdg_output,
 };
+use hypertk_render::testing;
 use hypertk_render::{
     ExternalTextureOptions, RenderTarget, Renderer, RendererOptions, SemaphoreSignal,
 };
@@ -47,9 +51,12 @@ use hypertk_svc_wayland::{
     Capture, CaptureBackend, CaptureEvent, CaptureSource, CaptureState, LiveOptions,
     ScreenshotOptions, StopReason,
 };
-use hypertk_vk::drm::sync_file;
-use hypertk_vk::format::DRM_FORMAT_MOD_LINEAR;
-use hypertk_vk::{BinarySemaphore, Context, ContextOptions, Image, ImageDesc, vk};
+use hyperwm_vulkan::format::fourcc_for_vk_format;
+use hyperwm_vulkan::sync::wait_sync_file;
+use hyperwm_vulkan::{BinarySemaphore, Context, Image, ImageDesc, vk};
+
+/// `DRM_FORMAT_MOD_LINEAR`.
+const DRM_FORMAT_MOD_LINEAR: u64 = 0;
 use hypertk_wayland_client::{RawArgument, Sp};
 use hyperwm_wayland_server::{Display, Global, Resource};
 
@@ -60,43 +67,38 @@ const XRGB2101010: u32 = 0x3033_5258;
 fn main() {
     // `HYPERTK_TEST_REAL_GPU=1` runs the cases on the machine's GPU
     // (dmabuf export of the external texture); else on lavapipe.
-    let real_gpu = std::env::var_os("HYPERTK_TEST_REAL_GPU").is_some_and(|v| v == "1");
     // SAFETY: no other thread exists yet.
-    if !real_gpu && !unsafe { hypertk_vk::testing::use_lavapipe() } {
-        println!("capture_gpu: skipped (lavapipe is not installed)");
-        return;
-    }
+    unsafe { testing::select_driver() };
     hypertk_core::log::init_for_tests();
-    let done = watchdog("capture_gpu", 240);
-    let ctx = match Context::new(&ContextOptions {
-        application_name: "hypertk svc-wayland capture tests".into(),
-        allow_software: !real_gpu,
-        ..ContextOptions::default()
-    }) {
-        Ok(ctx) => ctx,
-        Err(e) => {
-            println!("capture_gpu: skipped (no Vulkan device: {e})");
-            done.store(true, Ordering::SeqCst);
-            return;
-        }
+    let Some(ctx) = testing::context("hypertk svc-wayland capture tests") else {
+        return;
     };
+    let done = watchdog("capture_gpu", 240);
     let renderer = Rc::new(RefCell::new(
         Renderer::new(&ctx, RendererOptions::default()).expect("renderer"),
     ));
     let fonts = FontDb::new();
-    let mut passed = 0;
-    external_textures(&ctx, &renderer, &fonts);
-    passed += 1;
-    ext_capture_over_shm(&ctx, &renderer, &fonts);
-    passed += 1;
-    hyprland_export_over_shm(&ctx, &renderer, &fonts);
-    passed += 1;
-    screenshots_turn_upright(&ctx, &renderer);
-    passed += 1;
-    screenshot_regions(&ctx, &renderer);
-    passed += 1;
+    testing::run_cases(&[
+        ("external_textures", &|| {
+            external_textures(&ctx, &renderer, &fonts)
+        }),
+        ("ext_capture_over_shm", &|| {
+            ext_capture_over_shm(&ctx, &renderer, &fonts)
+        }),
+        ("hyperwm_export_over_shm", &|| {
+            hyperwm_export_over_shm(&ctx, &renderer, &fonts)
+        }),
+        ("hyperwm_export_of_a_gone_window", &|| {
+            hyperwm_export_of_a_gone_window(&ctx, &renderer, &fonts)
+        }),
+        ("screenshots_turn_upright", &|| {
+            screenshots_turn_upright(&ctx, &renderer)
+        }),
+        ("screenshot_regions", &|| {
+            screenshot_regions(&ctx, &renderer)
+        }),
+    ]);
     done.store(true, Ordering::SeqCst);
-    println!("capture_gpu: {passed} cases passed");
 }
 
 /// Renders an image node of `texture` (`width × height` texels) 1:1 and
@@ -144,31 +146,16 @@ fn cleared_image(
 ) -> Option<(Image, Option<std::os::fd::OwnedFd>, bool)> {
     let usage = vk::ImageUsageFlags::COLOR_ATTACHMENT | vk::ImageUsageFlags::SAMPLED;
     let format = vk::Format::R8G8B8A8_UNORM;
-    let extent = vk::Extent2D {
-        width: 8,
-        height: 8,
-    };
+    let fourcc = fourcc_for_vk_format(format).expect("a DRM format");
     // Software drivers may offer no exportable image: the external path is
     // then exercised with a plain image (same barriers and fences).
     let exportable = ctx.extensions().dmabuf
-        && ctx.supports_dmabuf_image(format, DRM_FORMAT_MOD_LINEAR, usage, extent);
-    let image = Image::new(
-        ctx,
-        &ImageDesc {
-            width: 8,
-            height: 8,
-            format,
-            usage,
-            modifiers: if exportable {
-                vec![DRM_FORMAT_MOD_LINEAR]
-            } else {
-                Vec::new()
-            },
-            exportable,
-            host_visible: false,
-            mip_levels: 1,
-        },
-    )
+        && ctx.supports_dmabuf_image(fourcc, DRM_FORMAT_MOD_LINEAR, usage, 8, 8);
+    let image = if exportable {
+        Image::new_exportable(ctx, 8, 8, fourcc, &[DRM_FORMAT_MOD_LINEAR], usage)
+    } else {
+        Image::new(ctx, &ImageDesc::new(8, 8, format, usage))
+    }
     .expect("image");
     if exportable {
         // Exported once, as the capture path does.
@@ -256,7 +243,7 @@ fn external_textures(ctx: &Context, renderer: &Rc<RefCell<Renderer>>, fonts: &Fo
         .expect("release fence");
     match release {
         Some(fence) => assert!(
-            sync_file::wait(
+            wait_sync_file(
                 std::os::fd::AsFd::as_fd(&fence),
                 Some(Duration::from_secs(5))
             )
@@ -328,7 +315,7 @@ fn renderer_texture(renderer: &Rc<RefCell<Renderer>>) -> hypertk_render::Texture
 #[derive(Clone, Copy, Default)]
 struct Globals {
     ext: bool,
-    hyprland: bool,
+    toplevel_export: bool,
     wlr: bool,
     xdg: bool,
 }
@@ -463,23 +450,31 @@ fn capture_globals(display: &Display, world: &Rc<World>, which: Globals) -> Vec<
             },
         ));
     }
-    if which.hyprland {
+    if which.toplevel_export {
         globals.push(global(
             display,
             world,
-            &hypr::HYPRLAND_TOPLEVEL_EXPORT_MANAGER_V1_INTERFACE,
+            &export::HYPERWM_TOPLEVEL_EXPORT_MANAGER_V1_INTERFACE,
             2,
-            "hyprland",
+            "export",
             |world, r, opcode, mut args| {
                 if opcode != 0 {
                     return;
                 }
                 let id = args.new_id();
                 let (overlay, handle) = (args.int(), args.uint());
-                world.log(format!("hypr.capture {handle:#x} {overlay}"));
+                world.log(format!("export.capture {handle:#x} {overlay}"));
+                if world.config("export_gone", 0) == 1 {
+                    // A compositor that creates no frame for a window it no
+                    // longer has (HyperWM creates it and answers `failed`,
+                    // `toplevel_export.rs`; this is the safety net's case):
+                    // it sends nothing, so the id stays unknown and any
+                    // request on it is the fatal `invalid object` error.
+                    return;
+                }
                 let frame = Resource::create(
                     &r.client().expect("client"),
-                    &hypr::HYPRLAND_TOPLEVEL_EXPORT_FRAME_V1_INTERFACE,
+                    &export::HYPERWM_TOPLEVEL_EXPORT_FRAME_V1_INTERFACE,
                     2,
                     id,
                 )
@@ -489,7 +484,7 @@ fn capture_globals(display: &Display, world: &Rc<World>, which: Globals) -> Vec<
                     0 => {
                         let buffer = args.object().map_or(0, |o| o.id());
                         let ignore_damage = args.int();
-                        w.log(format!("hypr.copy {ignore_damage}"));
+                        w.log(format!("export.copy {ignore_damage}"));
                         write_blob(&w, buffer, "pixels");
                         frame.post_event(2, vec![RawArgument::Uint(1)]);
                         frame.post_event(
@@ -504,7 +499,7 @@ fn capture_globals(display: &Display, world: &Rc<World>, which: Globals) -> Vec<
                     1 => frame.destroy(),
                     _ => {}
                 });
-                if world.config("hypr_fail", 0) == 1 {
+                if world.config("export_fail", 0) == 1 {
                     frame.post_event(4, vec![]);
                     return;
                 }
@@ -671,7 +666,7 @@ fn ext_capture_over_shm(ctx: &Context, renderer: &Rc<RefCell<Renderer>>, fonts: 
     let backends = capture.backends();
     assert_eq!(backends.ext_image_copy_capture, 1);
     assert_eq!(backends.ext_output_source, 1);
-    assert_eq!(backends.hyprland_toplevel_export, 0);
+    assert_eq!(backends.hyperwm_toplevel_export, 0);
 
     // Not live: one frame once something shows it.
     let live = capture
@@ -771,13 +766,13 @@ fn ext_capture_over_shm(ctx: &Context, renderer: &Rc<RefCell<Renderer>>, fonts: 
     println!("ext_capture_over_shm: ok");
 }
 
-fn hyprland_export_over_shm(ctx: &Context, renderer: &Rc<RefCell<Renderer>>, fonts: &FontDb) {
+fn hyperwm_export_over_shm(ctx: &Context, renderer: &Rc<RefCell<Renderer>>, fonts: &FontDb) {
     let fake = Fake::start(|display, world| {
         capture_globals(
             display,
             world,
             Globals {
-                hyprland: true,
+                toplevel_export: true,
                 ..Globals::default()
             },
         )
@@ -785,29 +780,36 @@ fn hyprland_export_over_shm(ctx: &Context, renderer: &Rc<RefCell<Renderer>>, fon
     let (buffer, rgba) = known_pixels();
     fake.blob("pixels", buffer);
     let capture = Capture::new(&fake.conn, &fake.globals, renderer.clone(), ctx).expect("capture");
-    assert_eq!(capture.backends().hyprland_toplevel_export, 2);
+    assert_eq!(capture.backends().hyperwm_toplevel_export, 2);
     let live = capture
         .live(
-            CaptureSource::HyprlandWindow(0x5612_3456_7890),
+            CaptureSource::HyperwmWindow(0x5612_3456_7890),
             LiveOptions::default(),
         )
         .expect("live capture");
     let texture = live.texture();
     let _demand = texture.demand();
     assert!(fake.pump_until(Duration::from_secs(10), || texture.frame().is_some()));
-    assert_eq!(fake.wait_log("hypr.capture"), "hypr.capture 0x34567890 0");
-    assert_eq!(fake.wait_log("hypr.copy"), "hypr.copy 1", "ignore_damage");
+    assert_eq!(
+        fake.wait_log("export.capture"),
+        "export.capture 0x34567890 0"
+    );
+    assert_eq!(
+        fake.wait_log("export.copy"),
+        "export.copy 1",
+        "ignore_damage"
+    );
     let frame = texture.frame().expect("frame");
     assert_eq!(frame.size, (4, 2));
     assert_eq!(frame.transform, BufferTransform::Flipped180, "y_invert");
-    assert_eq!(live.backend(), Some(CaptureBackend::HyprlandToplevelExport));
+    assert_eq!(live.backend(), Some(CaptureBackend::HyperwmToplevelExport));
     assert_eq!(read_texture(renderer, fonts, frame.texture, 4, 2), rgba);
     drop(live);
 
     // Refused before the first frame.
-    fake.config("hypr_fail", 1);
+    fake.config("export_fail", 1);
     let live = capture
-        .live(CaptureSource::HyprlandWindow(7), LiveOptions::default())
+        .live(CaptureSource::HyperwmWindow(7), LiveOptions::default())
         .expect("live capture");
     let _demand = live.texture().demand();
     assert!(fake.pump_until(Duration::from_secs(10), || live.state()
@@ -821,7 +823,94 @@ fn hyprland_export_over_shm(ctx: &Context, renderer: &Rc<RefCell<Renderer>>, fon
             )
             .is_err()
     );
-    println!("hyprland_export_over_shm: ok");
+    println!("hyperwm_export_over_shm: ok");
+}
+
+/// A capture of a window the compositor no longer has (it closed after the
+/// client last heard of it): a compositor that makes no frame object (not
+/// HyperWM, which answers `failed`; this guards the probe) must not get a
+/// request on it from the client. The capture stops as `SourceGone`, and
+/// dropping it leaves the connection without a protocol error.
+fn hyperwm_export_of_a_gone_window(
+    ctx: &Context,
+    renderer: &Rc<RefCell<Renderer>>,
+    fonts: &FontDb,
+) {
+    let fake = Fake::start(|display, world| {
+        capture_globals(
+            display,
+            world,
+            Globals {
+                toplevel_export: true,
+                ..Globals::default()
+            },
+        )
+    });
+    let (buffer, rgba) = known_pixels();
+    fake.blob("pixels", buffer);
+    let capture = Capture::new(&fake.conn, &fake.globals, renderer.clone(), ctx).expect("capture");
+
+    // The window is gone before the first frame.
+    fake.config("export_gone", 1);
+    let live = capture
+        .live(CaptureSource::HyperwmWindow(0x77), LiveOptions::default())
+        .expect("live capture");
+    let _demand = live.texture().demand();
+    assert_eq!(fake.wait_log("export.capture"), "export.capture 0x77 0");
+    assert!(
+        fake.pump_until(Duration::from_secs(10), || live.state()
+            == CaptureState::Stopped(StopReason::SourceGone)),
+        "a frame the compositor never made stops the capture (state {:?})",
+        live.state()
+    );
+    drop(live);
+    fake.settle();
+    assert!(
+        fake.conn.protocol_error().is_none(),
+        "no request on the missing frame: {:?}",
+        fake.conn.protocol_error()
+    );
+
+    // The window closes after the first frame: the next frame object is one
+    // the compositor never made; dropping the capture (the overview closes)
+    // sends nothing on it.
+    fake.config("export_gone", 0);
+    let live = capture
+        .live(
+            CaptureSource::HyperwmWindow(0x78),
+            LiveOptions {
+                live: false,
+                ..LiveOptions::default()
+            },
+        )
+        .expect("capture");
+    let texture = live.texture();
+    let _demand = texture.demand();
+    assert!(fake.pump_until(Duration::from_secs(10), || texture.frame().is_some()));
+    let frame = texture.frame().expect("frame");
+    assert_eq!(read_texture(renderer, fonts, frame.texture, 4, 2), rgba);
+    fake.config("export_gone", 1);
+    let before = fake.count_log("export.capture");
+    live.capture_frame();
+    assert!(
+        fake.pump_until(Duration::from_secs(10), || fake.count_log("export.capture")
+            > before)
+    );
+    fake.settle();
+    assert_eq!(
+        live.state(),
+        CaptureState::Stopped(StopReason::SourceGone),
+        "the window is gone"
+    );
+    assert!(texture.frame().is_some(), "the last frame stays");
+    drop(live);
+    fake.settle();
+    assert!(
+        fake.conn.protocol_error().is_none(),
+        "no request on the missing frame: {:?}",
+        fake.conn.protocol_error()
+    );
+    println!("hyperwm_export_of_a_gone_window: ok");
 }
 
 // ---------------------------------------------------------------------------
@@ -950,7 +1039,7 @@ fn screenshots_turn_upright(ctx: &Context, renderer: &Rc<RefCell<Renderer>>) {
     let error = fake
         .event_loop
         .block_on(capture.screenshot(
-            CaptureSource::HyprlandWindow(1),
+            CaptureSource::HyperwmWindow(1),
             Some(IRect::new(0, 0, 1, 1)),
             ScreenshotOptions::default(),
         ))

@@ -25,6 +25,14 @@
 //! The draw of batch 1 becomes the frame pass of `crate::frame` (group A's
 //! `ItemTreeHost::frame` between the `on_frame` handlers and the damage),
 //! followed by group B's accessibility sync.
+//!
+//! In embedded mode (docs/EMBEDDED.md section 5.4) a layer window is a scene
+//! element of the compositor instead of a layer surface: the props place it
+//! (anchors, margins and size resolve to its rectangle on its output, the
+//! exclusive zone joins the shell's reserved area, the layer picks the
+//! scene layer), and three props exist for it alone: `raised` (the
+//! `Raised` scene layer), `z` (the order within the scene layer) and `role`
+//! (the wallpaper). The client backend ignores those three.
 
 use std::any::Any;
 use std::cell::{RefCell, RefMut};
@@ -121,6 +129,18 @@ pub struct LayerWindowOptions {
     pub namespace: String,
     /// The output by name (`DP-3`); `None`: the compositor chooses.
     pub output: Option<String>,
+    /// Embedded only: the window is part of the shell raised over every
+    /// window (`SceneLayer::Raised`, docs/EMBEDDED.md section 5.4); ignored by
+    /// the client backend.
+    pub raised: bool,
+    /// Embedded only: the order within the scene layer (higher is on top);
+    /// `None` follows creation order (section 5.4). Ignored by the client
+    /// backend.
+    pub z: Option<i32>,
+    /// Embedded only: what the window's element is to the compositor
+    /// (`ElementRole::Wallpaper` for the wallpaper, section 5.4). Ignored by
+    /// the client backend.
+    pub role: hyperwm_embed::scene::ElementRole,
 }
 
 impl Default for LayerWindowOptions {
@@ -135,6 +155,9 @@ impl Default for LayerWindowOptions {
             keyboard: KeyboardInteractivity::None,
             namespace: String::new(),
             output: None,
+            raised: false,
+            z: None,
+            role: hyperwm_embed::scene::ElementRole::Plain,
         }
     }
 }
@@ -145,7 +168,8 @@ type ClosedHandler = Rc<dyn Fn(&LayerWindow)>;
 /// The layer-shell role of a window.
 pub(crate) struct LayerRole {
     window: WeakWindow,
-    shell: Sp<CcZwlrLayerShellV1>,
+    /// `None` in embedded mode.
+    shell: Option<Sp<CcZwlrLayerShellV1>>,
     /// The output chosen once at creation (`None`: the compositor's
     /// choice).
     output: Option<Sp<CcWlOutput>>,
@@ -171,6 +195,9 @@ impl LayerRole {
             keyboard: props.keyboard.get_untracked(),
             namespace: self.namespace.clone(),
             output: self.output_name.clone(),
+            raised: props.raised.get_untracked(),
+            z: props.z.get_untracked(),
+            role: props.role.get_untracked(),
         }
     }
 
@@ -200,8 +227,12 @@ impl LayerRole {
 
 impl WindowRole for LayerRole {
     fn attach(&self, window: &Window, surface: &Sp<CcWlSurface>) -> Result<(), Error> {
+        let shell = self
+            .shell
+            .as_ref()
+            .ok_or_else(|| Error::Io(io::Error::from(io::ErrorKind::Unsupported)))?;
         let layer = LayerShellSurface::new(
-            &self.shell,
+            shell,
             surface,
             self.output.as_ref(),
             &self.current_options(),
@@ -266,7 +297,11 @@ impl LayerWindow {
     /// the first frame.
     pub fn new(app: &App, options: LayerWindowOptions) -> Result<LayerWindow, Error> {
         let app_inner = &app.inner;
-        let shell = app_inner.layer_shell()?;
+        let shell = if app.is_embedded() {
+            None
+        } else {
+            Some(app_inner.layer_shell()?)
+        };
         let screen = options.output.as_ref().and_then(|name| {
             let screen = untracked(|| app_inner.screens.by_name(name));
             if screen.is_none() {
@@ -309,9 +344,37 @@ impl LayerWindow {
         })
     }
 
-    /// Sends the requests for prop changes.
+    /// Sends the requests for prop changes (embedded: places the element
+    /// again).
     fn watch_props(&self) {
         let props = &self.role.props;
+        if self.window.is_embedded() {
+            macro_rules! place_on_change {
+                ($($prop:ident),*) => {
+                    $(
+                        let window = self.window.downgrade();
+                        self.window.own(props.$prop.on_change(move |_| {
+                            if let Some(window) = window.upgrade() {
+                                crate::embedded::window_changed(&window);
+                            }
+                        }));
+                    )*
+                };
+            }
+            place_on_change!(
+                layer,
+                anchors,
+                size,
+                exclusive_zone,
+                exclusive_edge,
+                margins,
+                keyboard,
+                raised,
+                z,
+                role
+            );
+            return;
+        }
         let weak = Rc::downgrade(&self.role);
         self.window.own(props.layer.on_change(move |layer| {
             if let Some(role) = weak.upgrade() {
@@ -478,6 +541,16 @@ impl LayerWindow {
     pub fn close(&self) {
         self.window.close();
     }
+
+    /// Embedded: the compositor took the window's output away; it closes
+    /// as when the compositor closes a layer surface.
+    pub(crate) fn embedded_closed(&self) {
+        self.window.role_closed();
+        let handlers = self.role.closed_handlers.borrow().clone();
+        for handler in handlers {
+            handler(self);
+        }
+    }
 }
 
 /// The layer-shell state of a [`LayerWindow`] as props (see the module
@@ -499,6 +572,13 @@ pub struct LayerProps {
     pub margins: Prop<Insets>,
     /// Keyboard interactivity.
     pub keyboard: Prop<KeyboardInteractivity>,
+    /// Embedded only: raised over every window (`SceneLayer::Raised`).
+    pub raised: Prop<bool>,
+    /// Embedded only: the order within the scene layer (`None`: creation
+    /// order).
+    pub z: Prop<Option<i32>>,
+    /// Embedded only: what the element is to the compositor.
+    pub role: Prop<hyperwm_embed::scene::ElementRole>,
 }
 
 impl LayerProps {
@@ -511,6 +591,9 @@ impl LayerProps {
             exclusive_edge: Prop::new(options.exclusive_edge),
             margins: Prop::new(options.margins),
             keyboard: Prop::new(options.keyboard),
+            raised: Prop::new(options.raised),
+            z: Prop::new(options.z),
+            role: Prop::new(options.role),
         }
     }
 }

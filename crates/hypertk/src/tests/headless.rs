@@ -175,7 +175,7 @@ fn closing_destroys_the_item_tree() {
 /// keyboard focus goes with it (no `leave` comes for a destroyed surface);
 /// hiding also unmaps. `remap` itself needs an `App` (Vulkan presentation
 /// on a compositor) to create the new surface, and its only caller is a
-/// popup's reposition on `xdg_wm_base` below v3, which the rig's Hyprland
+/// popup's reposition on `xdg_wm_base` below v3, which the rig's HyperWM
 /// (v6) never takes: the shared step is tested here.
 #[test]
 fn a_lost_surface_takes_the_keyboard_focus() {

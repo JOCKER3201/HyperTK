@@ -8,7 +8,7 @@
 //!   for states and actions, ext-foreign-toplevel-list for identifiers),
 //!   QML's `ToplevelManager`.
 //! - [`capture`]: live thumbnails of windows and outputs as GPU textures
-//!   without a CPU copy (hyprland-toplevel-export, ext-image-copy-capture,
+//!   without a CPU copy (hyperwm-toplevel-export, ext-image-copy-capture,
 //!   wlr-screencopy; dmabuf, `wl_shm` as the fallback), shown by
 //!   `hypertk::CaptureView` (QML's `ScreencopyView`).
 //! - [`screenshot`]: one frame of an output, a region or a window into
@@ -18,7 +18,7 @@
 //!   inhibitors honoured) and idle inhibition on a surface (idle-inhibit).
 //! - [`gamma`] and [`ctm`]: gamma ramps per output (wlr-gamma-control, colour
 //!   temperature to ramp) and colour transformation matrices per output
-//!   (hyprland-ctm-control).
+//!   (hyperwm-ctm-control).
 //! - [`clipboard`]: clipboard management (ext-data-control, wlr-data-control
 //!   as the fallback): the selection and the primary selection, offers,
 //!   setting them.

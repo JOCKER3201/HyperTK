@@ -1,7 +1,7 @@
 // HyperTK integration test, no upstream counterpart.
 //
 // Group C's windows against a real compositor, in the test rig (labwc
-// headless with Hyprland nested in it, a private bus and runtime
+// headless with HyperWM nested in it, a private bus and runtime
 // directory; `cargo xtask rig run -- cargo test -p hypertk -- --ignored`):
 //
 // - a layer window with an item tree (a rectangle and a text), checked in
@@ -11,11 +11,11 @@
 //   outside (`popup_done`);
 // - a session lock with a lock window on each of the rig's outputs, then
 //   unlock;
-// - the screens list against `hyprctl monitors -j`, and outputs added and
-//   removed with `hyprctl output create/remove`;
+// - the screens list against `hyperctl monitors -j`, and outputs added and
+//   removed with `hyperctl output create/remove`;
 // - a toplevel window, an activation token, an IPC call from a client.
 //
-// Programs: `grim` (`$HYPERTK_RIG_GRIM` or `PATH`), `hyprctl` (`PATH`, the
+// Programs: `grim` (`$HYPERTK_RIG_GRIM` or `PATH`), `hyperctl` (`PATH`, the
 // rig puts it there), `hypertk-pointer` (`$HYPERTK_POINTER`, else next to
 // the test binary's target directory: build it first with `cargo build -p
 // hypertk-demo --bin hypertk-pointer`). Expected colours are the values the
@@ -96,7 +96,7 @@ fn rig_command(program: impl Into<OsString>) -> Command {
         "HOME",
         "XDG_RUNTIME_DIR",
         "WAYLAND_DISPLAY",
-        "HYPRLAND_INSTANCE_SIGNATURE",
+        "HYPERWM_INSTANCE_SIGNATURE",
     ] {
         if let Some(value) = std::env::var_os(key) {
             command.env(key, value);
@@ -106,14 +106,14 @@ fn rig_command(program: impl Into<OsString>) -> Command {
     command
 }
 
-fn hyprctl(args: &[&str]) -> String {
-    let output = rig_command(program("hyprctl", "HYPERTK_RIG_HYPRCTL"))
+fn hyperctl(args: &[&str]) -> String {
+    let output = rig_command(program("hyperctl", "HYPERTK_RIG_HYPERCTL"))
         .args(args)
         .output()
-        .expect("hyprctl");
+        .expect("hyperctl");
     assert!(
         output.status.success(),
-        "hyprctl {args:?}: {}",
+        "hyperctl {args:?}: {}",
         String::from_utf8_lossy(&output.stderr)
     );
     String::from_utf8(output.stdout).expect("utf-8")
@@ -544,10 +544,10 @@ fn session_lock_on_every_output() {
     assert!(!close(inside, LOCK, 4), "still locked: {inside:?}");
 }
 
-/// The monitors of `hyprctl monitors -j`: (name, logical width, logical
+/// The monitors of `hyperctl monitors -j`: (name, logical width, logical
 /// height, scale).
-fn hyprland_monitors() -> Vec<(String, f64, f64, f64)> {
-    let text = hyprctl(&["monitors", "-j"]);
+fn hyperwm_monitors() -> Vec<(String, f64, f64, f64)> {
+    let text = hyperctl(&["monitors", "-j"]);
     let value: serde_json::Value = serde_json::from_str(&text).expect("monitors JSON");
     value
         .as_array()
@@ -606,14 +606,14 @@ fn same_screens(ours: &[(String, f64, f64, f64)], theirs: &[(String, f64, f64, f
 
 #[test]
 #[ignore = "needs the rig: cargo xtask rig run -- cargo test -p hypertk -- --ignored"]
-fn screens_follow_hyprland() {
+fn screens_follow_hyperwm() {
     let _rig = rig_lock();
     let app = app("hypertk-rig-screens");
-    let theirs = hyprland_monitors();
+    let theirs = hyperwm_monitors();
     let ours = our_screens(&app);
     assert!(
         same_screens(&ours, &theirs),
-        "ours {ours:?}, Hyprland's {theirs:?}"
+        "ours {ours:?}, HyperWM's {theirs:?}"
     );
 
     let added = Rc::new(RefCell::new(Vec::new()));
@@ -632,7 +632,7 @@ fn screens_follow_hyprland() {
             .connect(move |s: &Screen| removed.borrow_mut().push(s.name()))
     };
     let name = "HTK-HOTPLUG";
-    hyprctl(&["output", "create", "headless", name]);
+    hyperctl(&["output", "create", "headless", name]);
     assert!(
         run_until(&app, Duration::from_secs(10), || added
             .borrow()
@@ -640,21 +640,21 @@ fn screens_follow_hyprland() {
             .any(|n| n == name)),
         "no screen {name}"
     );
-    // Hyprland may still apply the new monitor's mode: compare once both
+    // HyperWM may still apply the new monitor's mode: compare once both
     // agree, within a bound.
     let agreed = run_until(&app, Duration::from_secs(5), || {
-        same_screens(&our_screens(&app), &hyprland_monitors())
+        same_screens(&our_screens(&app), &hyperwm_monitors())
     });
     assert!(
         agreed,
-        "ours {:?}, Hyprland's {:?}",
+        "ours {:?}, HyperWM's {:?}",
         our_screens(&app),
-        hyprland_monitors()
+        hyperwm_monitors()
     );
     let model = screens.model();
     assert_eq!(model.len(), our_screens(&app).len());
 
-    hyprctl(&["output", "remove", name]);
+    hyperctl(&["output", "remove", name]);
     assert!(
         run_until(&app, Duration::from_secs(10), || removed
             .borrow()
@@ -663,7 +663,7 @@ fn screens_follow_hyprland() {
         "{name} not removed"
     );
     assert!(screens.by_name(name).is_none());
-    assert!(same_screens(&our_screens(&app), &hyprland_monitors()));
+    assert!(same_screens(&our_screens(&app), &hyperwm_monitors()));
 }
 
 #[test]
@@ -690,10 +690,10 @@ fn toplevel_window_maps() {
     );
     let size = window.size();
     assert!(size.width > 0.0 && size.height > 0.0, "{size:?}");
-    let clients = hyprctl(&["clients", "-j"]);
+    let clients = hyperctl(&["clients", "-j"]);
     assert!(
         clients.contains("org.example.hypertk-test"),
-        "Hyprland's clients: {clients}"
+        "HyperWM's clients: {clients}"
     );
     window.close();
     app.connection().roundtrip().expect("roundtrip");

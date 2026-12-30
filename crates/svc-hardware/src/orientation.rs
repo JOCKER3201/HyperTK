@@ -63,7 +63,7 @@ impl Orientation {
         }
     }
 
-    /// The `wl_output.transform` (Hyprland's monitor transform) that keeps
+    /// The `wl_output.transform` (HyperWM's monitor transform) that keeps
     /// the picture upright on a panel whose natural orientation is
     /// `Normal`: 0, 1, 2, 3 for `Normal`, `LeftUp`, `BottomUp`, `RightUp`,
     /// HyperDE's mapping (`ORIENTATION_TRANSFORMS` in its session script,

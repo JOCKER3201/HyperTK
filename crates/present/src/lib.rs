@@ -21,6 +21,7 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 
 mod context;
+pub mod drm;
 mod feedback;
 mod shm;
 mod surface;
@@ -35,7 +36,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use hypertk_protocols::BindError;
-use hypertk_vk::{Image, vk};
+use hyperwm_vulkan::{Image, vk};
 
 /// An error of presentation.
 #[derive(Debug)]
@@ -43,7 +44,7 @@ pub enum Error {
     /// A system call or the Wayland connection failed.
     Io(io::Error),
     /// A Vulkan error.
-    Vulkan(hypertk_vk::Error),
+    Vulkan(hyperwm_vulkan::Error),
     /// A required global is missing (`wl_compositor`; `wl_shm` when there is
     /// no dmabuf).
     Bind(BindError),
@@ -73,8 +74,8 @@ impl From<io::Error> for Error {
     }
 }
 
-impl From<hypertk_vk::Error> for Error {
-    fn from(e: hypertk_vk::Error) -> Error {
+impl From<hyperwm_vulkan::Error> for Error {
+    fn from(e: hyperwm_vulkan::Error) -> Error {
         Error::Vulkan(e)
     }
 }
@@ -193,10 +194,7 @@ pub struct SurfaceOptions {
 impl Default for SurfaceOptions {
     fn default() -> Self {
         SurfaceOptions {
-            formats: vec![
-                hypertk_vk::format::fourcc::ARGB8888,
-                hypertk_vk::format::fourcc::ABGR8888,
-            ],
+            formats: vec![drm::fourcc::ARGB8888, drm::fourcc::ABGR8888],
             buffer_count: 3,
             force_shm: false,
             image_description: None,

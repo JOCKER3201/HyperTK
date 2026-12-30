@@ -6,6 +6,8 @@
 //! `CARGO_TARGET_TMPDIR`. Checks: the effective value at creation, an
 //! external change reaching the prop, a write through the prop.
 
+#![cfg(feature = "dconf")]
+
 use std::cell::RefCell;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};

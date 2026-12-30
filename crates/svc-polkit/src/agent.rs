@@ -10,9 +10,13 @@
 //! `Authority.RegisterAuthenticationAgent(subject, locale, object_path)` on
 //! `org.freedesktop.PolicyKit1` at `/org/freedesktop/PolicyKit1/Authority`
 //! with the subject `("unix-session", {"session-id": <id>})`. The session id
-//! is, in this order: [`PolkitAgentOptions::session_id`]; `XDG_SESSION_ID`;
-//! logind's (`org.freedesktop.login1` `GetSessionByPID(own pid)`, then the
-//! session object's `Id` property); else [`Error::NoSession`]. The locale
+//! is, in this order: [`PolkitAgentOptions::session_id`]; logind's session of
+//! this process (`org.freedesktop.login1` `GetSessionByPID(own pid)`, then
+//! the session object's `Id` property), because polkitd compares the subject
+//! with the session logind gives the calling process (from its cgroup), so a
+//! variable inherited from another session must not win (polkit-gnome and
+//! polkit-kde take the same order); `XDG_SESSION_ID`; else
+//! [`Error::NoSession`]. The locale
 //! is [`PolkitAgentOptions::locale`], else the first non-empty of
 //! `LC_ALL`, `LC_MESSAGES`, `LANG`, else `C` (no `setlocale`). When
 //! `org.freedesktop.PolicyKit1` gets a new owner (polkitd restarted), the
@@ -84,7 +88,8 @@ pub const ERROR_FAILED: &str = "org.freedesktop.PolicyKit1.Error.Failed";
 /// How the agent registers and runs the helper.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PolkitAgentOptions {
-    /// The session to register for; `None`: `XDG_SESSION_ID`, then logind.
+    /// The session to register for; `None`: logind's session of this
+    /// process, then `XDG_SESSION_ID`.
     pub session_id: Option<String>,
     /// The locale polkit translates messages into; `None`: from the
     /// environment (module docs).
@@ -349,21 +354,39 @@ pub(crate) fn inherited_helper_env(
         .collect()
 }
 
-/// The session id that needs no question to logind: the option, else
-/// `XDG_SESSION_ID` (when not empty), read from the given variables.
-fn session_in(options: &PolkitAgentOptions, variable: Variables<'_>) -> Option<String> {
+/// The session to register for, from its sources in the order of the module
+/// documentation: the option; `logind`, logind's session of this process
+/// (`None` when logind did not answer); `XDG_SESSION_ID`, read from the given
+/// variables. Empty values count as unset.
+fn choose_session(
+    options: &PolkitAgentOptions,
+    logind: Option<String>,
+    variable: Variables<'_>,
+) -> Option<String> {
     options
         .session_id
         .clone()
         .filter(|id| !id.is_empty())
+        .or_else(|| logind.filter(|id| !id.is_empty()))
         .or_else(|| variable("XDG_SESSION_ID").filter(|id| !id.is_empty()))
 }
 
-/// The session id: the option, `XDG_SESSION_ID`, then logind's.
+/// The session id: the option, logind's session of this process, then
+/// `XDG_SESSION_ID`.
 async fn session_of(system: &Bus, options: &PolkitAgentOptions) -> Result<String, Error> {
-    if let Some(id) = session_in(options, &process_variable) {
-        return Ok(id);
-    }
+    let given = options.session_id.as_ref().is_some_and(|id| !id.is_empty());
+    let logind = if given {
+        None
+    } else {
+        logind_session(system).await
+    };
+    choose_session(options, logind, &process_variable).ok_or(Error::NoSession)
+}
+
+/// logind's session of this process: `GetSessionByPID(own pid)`, then the
+/// session object's `Id` property. `None` when logind does not answer or
+/// puts the process in no session.
+async fn logind_session(system: &Bus) -> Option<String> {
     let pid = std::process::id();
     let reply = system
         .call(
@@ -374,8 +397,8 @@ async fn session_of(system: &Bus, options: &PolkitAgentOptions) -> Result<String
             &(pid,),
         )
         .await
-        .map_err(|_| Error::NoSession)?;
-    let session: OwnedObjectPath = reply.body().deserialize().map_err(|_| Error::NoSession)?;
+        .ok()?;
+    let session: OwnedObjectPath = reply.body().deserialize().ok()?;
     let reply = system
         .call(
             LOGIND_NAME,
@@ -385,13 +408,12 @@ async fn session_of(system: &Bus, options: &PolkitAgentOptions) -> Result<String
             &("org.freedesktop.login1.Session", "Id"),
         )
         .await
-        .map_err(|_| Error::NoSession)?;
-    let value: OwnedValue = reply.body().deserialize().map_err(|_| Error::NoSession)?;
+        .ok()?;
+    let value: OwnedValue = reply.body().deserialize().ok()?;
     <&str>::try_from(&value)
         .ok()
         .filter(|id| !id.is_empty())
         .map(str::to_owned)
-        .ok_or(Error::NoSession)
 }
 
 /// Whether `cookie` can be sent as the helper's first line: not empty, no
@@ -778,22 +800,35 @@ mod tests {
         }
     }
 
-    /// The order of `session_of`: the option, `XDG_SESSION_ID`, then logind
-    /// (None here: the caller asks it).
+    /// The order of `session_of`: the option, logind's session of the
+    /// process, then `XDG_SESSION_ID`.
     #[test]
-    fn the_session_comes_from_the_option_then_the_environment() {
+    fn the_session_comes_from_the_option_then_logind_then_the_environment() {
         let env = variables(&[("XDG_SESSION_ID", "c9")]);
         let mut options = PolkitAgentOptions::default();
-        assert_eq!(session_in(&options, &env).as_deref(), Some("c9"));
+        // logind's session of the process wins over an inherited variable.
+        assert_eq!(
+            choose_session(&options, Some(String::from("c3")), &env).as_deref(),
+            Some("c3")
+        );
+        // Without an answer from logind: the variable.
+        assert_eq!(choose_session(&options, None, &env).as_deref(), Some("c9"));
+        // The option wins over both.
         options.session_id = Some(String::from("c2"));
-        assert_eq!(session_in(&options, &env).as_deref(), Some("c2"));
-        // An empty option or variable counts as unset.
+        assert_eq!(
+            choose_session(&options, Some(String::from("c3")), &env).as_deref(),
+            Some("c2")
+        );
+        // An empty option, answer or variable counts as unset.
         options.session_id = Some(String::new());
-        assert_eq!(session_in(&options, &env).as_deref(), Some("c9"));
+        assert_eq!(
+            choose_session(&options, Some(String::new()), &env).as_deref(),
+            Some("c9")
+        );
         let empty = variables(&[("XDG_SESSION_ID", "")]);
-        assert_eq!(session_in(&options, &empty), None);
+        assert_eq!(choose_session(&options, None, &empty), None);
         options.session_id = None;
-        assert_eq!(session_in(&options, &variables(&[])), None);
+        assert_eq!(choose_session(&options, None, &variables(&[])), None);
     }
 
     /// The locale is the first non-empty of `LC_ALL`, `LC_MESSAGES`,

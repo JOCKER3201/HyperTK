@@ -2,11 +2,11 @@
 //   test/test-pad.c
 // See LICENSES/libinput-MIT.txt.
 //
-// PORT: pad_num_buttons_libwacom and pad_button_libwacom need the libwacom database (`libwacom_database_new`,
-// PORT: `libwacom_new_from_usbid`) and are `#[ignore]`d with their libwacom-only reason; their upstream bodies are
-// PORT: empty without libwacom. pad_left_handed_default, pad_left_handed_ring and pad_mode_group_has_no_toggle are
-// PORT: `#ifdef HAVE_LIBWACOM` bodies that do not call libwacom themselves (libinput without libwacom treats every
-// PORT: device as reversible and without mode groups from the database), so their bodies run.
+// PORT: libwacom is read from its data files (the `libwacom` module). The upstream bodies that are compiled only
+// PORT: with `HAVE_LIBWACOM` (pad_num_buttons_libwacom, pad_button_libwacom, pad_left_handed_*, ...) run where those
+// PORT: files are installed and are skipped, with a message, where they are not; the `#ifndef HAVE_LIBWACOM` ones
+// PORT: (pad_button_intuos, pad_button_bamboo) are skipped (they return at once) where the files are installed, as
+// PORT: upstream's are empty with libwacom.
 
 mod support;
 
@@ -105,6 +105,10 @@ fn pad_num_buttons() {
 fn pad_button_intuos() {
     litest_for_each_device(LITEST_TABLET_PAD, LITEST_ANY, |dev| {
         let li = &dev.libinput;
+        // PORT: upstream's body is `#ifndef HAVE_LIBWACOM`.
+        if libwacom_data_installed() {
+            return;
+        }
         // Intuos button mapping is sequential up from BTN_0 and continues with BTN_A
         if !has_code(dev, EV_KEY, BTN_0) {
             return;
@@ -144,6 +148,10 @@ fn pad_button_intuos() {
 fn pad_button_bamboo() {
     litest_for_each_device(LITEST_TABLET_PAD, LITEST_ANY, |dev| {
         let li = &dev.libinput;
+        // PORT: upstream's body is `#ifndef HAVE_LIBWACOM`.
+        if libwacom_data_installed() {
+            return;
+        }
         if !has_code(dev, EV_KEY, BTN_LEFT) {
             return;
         }
@@ -178,12 +186,23 @@ fn pad_button_mode_groups() {
     litest_for_each_device(LITEST_TABLET_PAD, LITEST_ANY, |dev| {
         let li = &dev.libinput;
         let mut expected_mode = 0;
-        // without libwacom every button maps to BTN_0 + 1
-        let evdev_codes = [BTN_0 + 1; (KEY_OK - BTN_0) as usize];
+        let mut evdev_codes = [0_u32; (KEY_OK - BTN_0) as usize];
+        if let Some(wacom) = pad_libwacom_entry(dev) {
+            for (i, code) in evdev_codes.iter_mut().enumerate() {
+                *code = wacom.button_evdev_code(i);
+            }
+        } else if !libwacom_data_installed() {
+            // without libwacom every button maps to BTN_0 + 1
+            evdev_codes.fill(u32::from(BTN_0 + 1));
+        }
 
         litest_drain_events(li);
 
         for (b, &code) in evdev_codes.iter().enumerate() {
+            if code == 0 {
+                break;
+            }
+            let code = code as u16;
             if !has_code(dev, EV_KEY, code) {
                 continue;
             }
@@ -201,7 +220,19 @@ fn pad_button_mode_groups() {
             let pev = libinput_event_get_tablet_pad_event(&ev).unwrap();
             let group = libinput_event_tablet_pad_get_mode_group(pev);
 
-            if libinput_tablet_pad_mode_group_button_is_toggle(&group, b as u32) != 0 {
+            // PORT: upstream's `#ifdef HAVE_LIBWACOM_BUTTON_MODESWITCH_MODE` block; the libwacom that has it is the one
+            // PORT: that has the mode switch data this port reads.
+            if dev.which == DeviceType::WacomMobilestudioPro16Pad && libwacom_data_installed() {
+                // One of the few devices that has very specific mode switch buttons
+                // so we hardcode these here in the test
+                match code {
+                    BTN_9 => expected_mode = 0,
+                    BTN_A => expected_mode = 1,
+                    BTN_B => expected_mode = 2,
+                    BTN_C => expected_mode = 3,
+                    _ => {}
+                }
+            } else if libinput_tablet_pad_mode_group_button_is_toggle(&group, b as u32) != 0 {
                 let num_modes = libinput_tablet_pad_mode_group_get_num_modes(&group);
                 expected_mode = (expected_mode + 1) % num_modes;
             }
@@ -423,10 +454,30 @@ fn pad_strip_finger_up() {
 fn pad_no_left_handed() {
     litest_with_device(DeviceType::WacomIntuos3Pad, |dev| {
         let device = &dev.libinput_device();
+        let has_libwacom = libwacom_data_installed();
+
         // Without libwacom we default to left-handed being available
-        assert!(libinput_device_config_left_handed_is_available(device) != 0);
+        assert_eq!(
+            libinput_device_config_left_handed_is_available(device) != 0,
+            !has_libwacom
+        );
         assert_eq!(libinput_device_config_left_handed_get_default(device), 0);
         assert_eq!(libinput_device_config_left_handed_get(device), 0);
+
+        // PORT: upstream's `#ifdef HAVE_LIBWACOM` block.
+        if has_libwacom {
+            let status = libinput_device_config_left_handed_set(device, 1);
+            assert_eq!(status, LibinputConfigStatus::Unsupported);
+
+            assert_eq!(libinput_device_config_left_handed_get(device), 0);
+            assert_eq!(libinput_device_config_left_handed_get_default(device), 0);
+
+            let status = libinput_device_config_left_handed_set(device, 0);
+            assert_eq!(status, LibinputConfigStatus::Unsupported);
+
+            assert_eq!(libinput_device_config_left_handed_get(device), 0);
+            assert_eq!(libinput_device_config_left_handed_get_default(device), 0);
+        }
     });
 }
 
@@ -464,6 +515,9 @@ fn pad_mode_groups_userdata() {
 fn pad_mode_group_mode() {
     litest_for_each_device(LITEST_TABLET_PAD, LITEST_ANY, |dev| {
         let device = &dev.libinput_device();
+        if pad_has_groups(dev) {
+            litest_not_applicable!();
+        }
         assert!(libinput_device_tablet_pad_get_num_mode_groups(device) >= 1);
         let group = libinput_device_tablet_pad_get_mode_group(device, 0);
         let nmodes = libinput_tablet_pad_mode_group_get_num_modes(&group);
@@ -637,22 +691,60 @@ fn pad_send_events_disabled() {
     });
 }
 
+/// `libwacom_new_from_usbid` for a litest pad.
+fn pad_libwacom_entry(
+    dev: &LitestDevice,
+) -> Option<std::rc::Rc<hypertk_libinput::libwacom::WacomDevice>> {
+    let db = hypertk_libinput::libwacom::WacomDatabase::load_system().db?;
+    let desc = dev.desc.borrow();
+    db.find_by_ids(desc.get_id_vendor() as u32, desc.get_id_product() as u32)
+}
+
 #[test]
-#[ignore = "libwacom only: compares the number of pad buttons with the libwacom database"]
 fn pad_num_buttons_libwacom() {
+    litest_require_libwacom!();
     // None of our dial devices have libwacom entries
-    litest_for_each_device(LITEST_TABLET_PAD, LITEST_DIAL, |_dev| {
-        // PORT: the body is `#ifdef HAVE_LIBWACOM` (libwacom_database_new, libwacom_new_from_usbid).
+    litest_for_each_device(LITEST_TABLET_PAD, LITEST_DIAL, |dev| {
+        let device = &dev.libinput_device();
+
+        let wacom = pad_libwacom_entry(dev).expect("libwacom knows the pad");
+
+        let nb_lw = wacom.num_buttons();
+        let nb = libinput_device_tablet_pad_get_num_buttons(device) as usize;
+
+        assert_eq!(nb, nb_lw);
     });
 }
 
 #[test]
-#[ignore = "libwacom only: compares the pad button codes with the libwacom database"]
 fn pad_button_libwacom() {
+    litest_require_libwacom!();
     // None of our dial devices have libwacom entries
-    litest_for_each_device(LITEST_TABLET_PAD, LITEST_DIAL, |_dev| {
-        // PORT: the body is `#ifdef HAVE_LIBWACOM` (libwacom_database_new, libwacom_new_from_usbid).
+    litest_for_each_device(LITEST_TABLET_PAD, LITEST_DIAL, |dev| {
+        let li = &dev.libinput;
+
+        let wacom = pad_libwacom_entry(dev).expect("libwacom knows the pad");
+
+        litest_drain_events(li);
+
+        for i in 0..wacom.num_buttons() {
+            let code = wacom.button_evdev_code(i) as u16;
+
+            dev.button_click(code, true);
+            dev.button_click(code, false);
+            litest_dispatch(li);
+
+            litest_assert_pad_button_event(li, i as u32, LibinputButtonState::Pressed);
+            litest_assert_pad_button_event(li, i as u32, LibinputButtonState::Released);
+        }
     });
+}
+
+/// `pad_has_groups`: whether libwacom says the pad has ring, ring2 or strip modes.
+fn pad_has_groups(dev: &LitestDevice) -> bool {
+    pad_libwacom_entry(dev).is_some_and(|wacom| {
+        wacom.ring_num_modes() != 0 || wacom.ring2_num_modes() != 0 || wacom.strips_num_modes() != 0
+    })
 }
 
 #[test]
@@ -738,8 +830,9 @@ fn pad_mode_group_has_no_toggle() {
     litest_for_each_device(LITEST_TABLET_PAD, LITEST_ANY, |dev| {
         let device = &dev.libinput_device();
 
-        // PORT: `pad_has_groups(dev)` asks libwacom whether the pad has ring, ring2 or strip modes; without libwacom it
-        // PORT: is false for every device.
+        if pad_has_groups(dev) {
+            litest_not_applicable!();
+        }
 
         let ngroups = libinput_device_tablet_pad_get_num_mode_groups(device);
         assert_eq!(ngroups, 1);

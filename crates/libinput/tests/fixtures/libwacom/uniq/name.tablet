@@ -1,0 +1,10 @@
+[Device]
+Name=Fixture name
+DeviceMatch=usb|056a|0027|Fixture quoted name
+Class=Intuos5
+IntegratedIn=
+Styli=@intuos5;
+
+[Features]
+Stylus=true
+Reversible=false

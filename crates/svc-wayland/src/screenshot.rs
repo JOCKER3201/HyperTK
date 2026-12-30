@@ -1,6 +1,6 @@
 //! HyperTK, no upstream counterpart: screenshots and the colour picker,
 //! written from ext-image-copy-capture-v1, wlr-screencopy-unstable-v1
-//! (version 3), hyprland-toplevel-export-v1 and xdg-output-unstable-v1.
+//! (version 3), hyperwm-toplevel-export-v1 and xdg-output-unstable-v1.
 //! Owner: svc-wayland-capture.
 //!
 //! Screenshots are taken into `wl_shm` buffers (CPU-readable; no GPU work):
@@ -12,8 +12,14 @@
 //! width from `zxdg_output_v1.logical_size`, transformed by the frame's
 //! transform). The pixels are converted to premultiplied RGBA8 upright (the
 //! buffer transform undone): 8-bit formats as they are (X formats opaque),
-//! 10-bit formats (`XRGB2101010` and the like) rounded to 8 bits. HDR
-//! outputs give their encoded values unchanged (no tone mapping).
+//! 10-bit formats (`XRGB2101010` and the like) rounded to 8 bits. The values
+//! are whatever encoding the compositor captures in, and the conversion does
+//! not touch the colour: HyperWM (and Hyprland) always capture in sRGB, so on
+//! an HDR output the capture is the output tonemapped to sRGB SDR (203 cd/m²
+//! become sRGB white), not its PQ or HLG signal, and SDR content is captured
+//! exactly. A caller must not tag or convert the pixels by the output's own
+//! colour description ([`OutputColors`](crate::OutputColors)): it describes
+//! the output, not the capture.
 //!
 //! The replacement of the QML shell's `dms screenshot` and `dms color pick`
 //! (hyper-shell-rust's PORT-MAP, section 3).

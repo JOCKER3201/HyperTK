@@ -1,0 +1,9 @@
+[package]
+name = "hypertk-luaedit"
+description = "Lossless editor for Lua 5.5 settings files: exact tokens and trivia, statements, lookups and span edits"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]

@@ -27,7 +27,7 @@ hyperwm-utils.workspace = true
 hypertk-shaders.workspace = true
 # The Vulkan context (`ash`, dmabuf images, sync files); the video device is a
 # second logical device on the context's physical device.
-hypertk-vk.workspace = true
+hyperwm-vulkan.workspace = true
 log.workspace = true
 rustix.workspace = true
 
@@ -66,4 +66,10 @@ harness = false
 
 [[test]]
 name = "player_playback"
+harness = false
+
+[[test]]
+name = "shared_output"
+# The shared-image output's ring on lavapipe (docs/EMBEDDED.md section 5.4;
+# lavapipe is selected before any thread starts).
 harness = false

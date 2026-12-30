@@ -32,7 +32,7 @@ Contents:
 10. Animation
 11. The toolkit API (properties, items, windows)
 12. Accessibility
-13. Settings: dconf
+13. Settings: Lua files, the state file and dconf
 14. Shell services
 15. Video
 16. Testing
@@ -83,7 +83,7 @@ HyperDE is split the way GNOME is:
 |---|---|---|
 | HyperDE | the session manager: starts the session and its services, and asks the shell over D-Bus to show the end-session dialog | gnome-session |
 | hyper-shell | the shell, one process with the compositor | gnome-shell |
-| HyperWM | the compositor: the `hyperwm-compositor` library, which the shell links, and the standalone `hyperwm` binary, which behaves as Hyprland 0.57.2 | libmutter, mutter |
+| HyperWM | the compositor: the `hyperwm-compositor` library, which the shell links, and the standalone `hyperwm` binary | libmutter, mutter |
 | HyperTK | the toolkit, the shell's services, the input stack and gesture recognition | St, Clutter |
 
 The shell owns the idle policy (dimming, the screensaver, locking, display
@@ -96,25 +96,46 @@ monitor; the shell shows them.
 
 - **The client backend** (sections 5 and 6): HyperTK is a Wayland client.
   Applications (settings, dialogs, screenshots), the test rig, and the shell
-  on Hyprland or on a standalone HyperWM use it.
-- **The embedded backend** (planned): the shell runs in HyperWM's process.
+  on a standalone HyperWM use it.
+- **The embedded backend** (built in fleet 4, `crates/hypertk/src/embedded/`,
+  docs/EMBEDDED.md): the shell runs in HyperWM's process.
   Its windows are elements of the compositor's scene on each output (under
   the windows, over them, the whole shell raised, overlay), drawn on the
   compositor's Vulkan device into images that the compositor composites
   without a copy, paced by the compositor's frame clock. Input reaches the
   shell before clients; the shell can consume it and take keyboard focus.
-  What the client backend gets from protocols and Hyprland's IPC (windows,
+  What the client backend gets from protocols and HyperWM's IPC (windows,
   workspaces, monitors, dispatchers, window textures, outputs, gamma and CTM,
   idle and display power, session lock, text input, clipboard, tablet mode and
   orientation) comes through calls in process.
 
 The contract between the two sides is HyperWM's `hyperwm-embed` crate (types
-and traits only), modelled on Hyprland's plugin API without `dlopen`: the
+and traits only), modelled on a compositor plugin API without `dlopen`: the
 shell registers with the compositor, gets a snapshot of the state on every
 (re)registration, and runs isolated (`panic = unwind`, `catch_unwind` at the
 boundary, no global state that a re-registration cannot reset). Design rule
 for both repositories: everything that touches the compositor sits behind
 interfaces without Wayland types, so that each backend implements it once.
+
+As built (fleet 4): `hypertk::embedded::shell_factory` gives HyperWM a
+`ShellFactory`; the shell object registers (restart policy `None`, features
+`scene` and `lock_screen`), runs the same `App`, windows, items and frame
+pass as the client backend, and its layer windows, popups and lock windows
+become elements of the compositor's scene (`embedded/elements.rs`), drawn by
+`embedded/draw.rs` into a pool of `ShellImage`s on the compositor's device
+(`gpu::context_for_host`) or handed over unchanged as external images (the
+HDR video wallpaper). Input arrives through `Shell::input`
+(`embedded/input.rs`), the loop through `Host::watch_fd` and `add_timer` or,
+while the compositor answers `NotSupported`, a `LoopDriver` the embedding
+binary provides. The in-process services (windows, workspaces, outputs,
+focus, dispatchers, lock, idle, selections, text input, tablet mode) are
+`hypertk-svc-embed`'s `Compositor`. When the host has no device or frame
+clock yet, the backend logs once and keeps running without drawing.
+`hypertk-fake-host` (`crates/fake-host`) implements `hyperwm_embed::Host` on
+a real hyperwm-vulkan device (lavapipe by default, the GPU with
+`HYPERTK_TEST_REAL_GPU=1`): it composes the shell's elements, records host
+calls and drives events, input, the loop and frames, so the embedded path is
+tested pixel for pixel against the client path (`tests/embedded_parity.rs`).
 
 ### The input stack and gestures
 
@@ -139,10 +160,10 @@ velocity tracker and gesture detectors (section 9), which `hypertk-input`
 re-exports. Some recognition still lives in the shell (its navigation gesture,
 the shade's pull, the keyboard handle's drag) and moves into
 `hypertk-gestures`. One recogniser runs in the compositor: the embedded shell
-is offered its gestures first, Hyprland's bindings get the rest, and HyperWM
+is offered its gestures first, HyperWM's bindings get the rest, and HyperWM
 recognises no gestures of its own. As a client of another window manager the
 shell gets input only over its own surfaces; gestures over other applications'
-windows reach only the compositor, which forwards them (Hyprland: a gesture
+windows reach only the compositor, which forwards them (HyperWM: a gesture
 binding that calls the shell's IPC) or offers a protocol. The crate graph
 across both repositories stays acyclic.
 
@@ -200,19 +221,21 @@ One cargo workspace, every crate `version = "0.0.1"`,
 | crate | contents | upstream (license) | dependencies |
 |---|---|---|---|
 | `hypertk-wayland-client` | `Connection`, `Proxy`, `EventQueue`, `ProxyBase<W>`, roundtrip, sync, display errors, proxy wrappers, `WAYLAND_DEBUG` | libwayland `src/wayland-client.c`, `wayland-client-core.h` (MIT) | `hyperwm-utils`, `hyperwm-wayland-server` (`wire`), `rustix` |
-| `hypertk-protocols` | `build.rs` runs `hyperwm-scanner` (client side) over `protocols/*.xml`; one module per XML | wayland, wayland-protocols, wlr-protocols, hyprland-protocols (MIT, BSD-3) | `hypertk-wayland-client`; build: `hyperwm-scanner` |
+| `hypertk-protocols` | `build.rs` runs `hyperwm-scanner` (client side) over `protocols/*.xml`; one module per XML | wayland, wayland-protocols, wlr-protocols, hyprland-protocols as copied by HyperWM (MIT, BSD-3) | `hypertk-wayland-client`; build: `hyperwm-scanner` |
 | `hypertk-gvariant` | types, serialised form (normal form), text form (parse, print) | written from the format description; GLib is LGPL, ideas only | none |
 | `hypertk-gvdb` | GVDB reader (mmap, hash lookup, lists) and writer (stable layout) | written from the format description | none |
 | `hypertk-dconf` | profiles (`$DCONF_PROFILE`, `/etc/dconf/profile`), the database stack (user db, system dbs, locks), reads and watches (D-Bus `Notify` plus the invalidation flag in `$XDG_RUNTIME_DIR/dconf/user`), writes (`ca.desrt.dconf.Writer.Change`), the writer service (binary `hypertk-dconf-service`), `.gschema.xml` parser and compiler to GLib's `gschemas.compiled`, typed settings | written from the format and protocol description; dconf and GLib are LGPL, ideas only | `hypertk-gvariant`, `hypertk-gvdb`, `zbus`, `quick-xml` |
 | `hypertk-evdev`, `hypertk-libinput`, `hypertk-uevent` | HyperWM's ports of evdev and libevdev, libinput (with its device quirks) and the uevent monitor, moved here (section 2) | as their file headers name them: libinput and libevdev (MIT, `LICENSES/MIT-libinput.txt`, `LICENSES/MIT-libevdev.txt`), the Linux input uapi headers; the crates are BSD-3-Clause (`LICENSES/BSD-3-Clause-HyperWM.txt`) | `hyperwm-utils` (`hypertk-libinput`) |
 | `hypertk-gestures` | gesture recognition for touchpads and touchscreens (section 2); the velocity tracker and gesture detectors that `hypertk-input` re-exports | AOSP (Apache-2.0) for the tracker and detectors | `hypertk-core` (optional); it takes `hypertk-libinput`'s events once the shell's recognition moves in |
+| `hypertk-luaconf` | the desktop's layered Lua settings files (`hyperwm.lua`, `hyper-shell.lua`, `hyperde.lua` and their `<file>.d/` modules): locations, plans and file checks, catalogues, staging, settling and assembly, evaluation in restricted Lua states (feature `eval`), the inotify watcher (feature `watch`), the settings lock, atomic writes and the machine-written state file; the report types (feature `serde`); conversions to GVariant (`gvariant`) and to editor literals (`edit`); contract in `docs/api/hypertk-luaconf.md` | none (HyperTK); embeds Lua 5.5.1 through `mlua` and `lua-src` (MIT, `LICENSES/MIT-lua.txt`, `LICENSES/MIT-mlua.txt`, `LICENSES/MIT-lua-src.txt`) | `rustix`, `log`; optional `mlua`, `serde`, `hypertk-gvariant`, `hypertk-luaedit`, `hypertk-core` (feature `core-loop`) |
+| `hypertk-luaedit` | lossless editing of Lua 5.5 settings files: exact tokens and trivia, top-level statements, lookups with constructor semantics, span edits and their verification; contract in `docs/api/hypertk-luaedit.md` | none (HyperTK) | none |
 
 ### Layer B: the toolkit
 
 | crate | contents |
 |---|---|
 | `hypertk-core` | the event loop (epoll, timerfd, eventfd, signalfd, inotify), the local executor for async services, timers, logging, XDG directories |
-| `hypertk-vk` | Vulkan context through `ash` (loader opened at run time): instance, device chosen by the compositor's DRM device, queues, memory, dmabuf export and import, sync (timeline semaphores, sync_file, DRM syncobj), pipeline cache |
+| `hyperwm-vulkan` (HyperWM's crate, used since fleet 4 in place of the deleted `hypertk-vk`) | Vulkan context through `ash` (loader opened at run time): instance, device chosen by the compositor's DRM device, queues, memory with render-target pools and `trim_memory`, dmabuf export and import, sync (timeline semaphores, sync_file, DRM syncobj), pipeline cache; the same crate the compositor draws with, so the embedded shell shares its device (docs/EMBEDDED.md section 3) |
 | `hypertk-shaders` | build-time GLSL 450 to SPIR-V with `naga` (pure Rust), reflection of uniform blocks into offset tables |
 | `hypertk-present` | Vulkan images on Wayland surfaces without `VK_KHR_wayland_surface` (section 6): dmabuf buffers, explicit sync, `wl_shm` fallback, frame pacing, fractional scale, colour management |
 | `hypertk-scene` | the retained render tree: nodes, transforms, clips, damage; no GPU code |
@@ -231,7 +254,7 @@ One cargo workspace, every crate `version = "0.0.1"`,
 |---|---|
 | `hypertk-dbus` | `zbus` connections on the local executor, common helpers (properties, name watching, object manager), `Secret` (wiped on drop, never printed) and `SenderGate` (an agent interface answers only the owner of a well-known name) |
 | `hypertk-svc-wayland` | session lock, idle notification and inhibition, input method and virtual keyboard, foreign toplevels and their thumbnails (image capture into Vulkan textures), outputs and their colour descriptions, screen capture, gamma and CTM, clipboard |
-| `hypertk-svc-hyprland` | the compositor IPC: request socket (`.socket.sock`, `j/` JSON, batches, dispatch) and event socket (`.socket2.sock`), typed models (monitors, workspaces, clients, layers, devices, workspace rules, options); HyperWM is compatible 1:1 |
+| `hypertk-svc-hyperwm` | the compositor IPC: request socket (`.socket.sock`, `j/` JSON, batches, dispatch) and event socket (`.socket2.sock`), typed models (monitors, workspaces, clients, layers, devices, workspace rules, options); HyperWM is compatible 1:1 |
 | `hypertk-svc-desktop` | applications (desktop entries, actions, `mimeapps.list`, `xdg-terminals.list`, launching with activation tokens), processes (spawn, pipes, line collection, pidfd), files (atomic writes, inotify watches) |
 | `hypertk-svc-system` | logind/elogind, UPower and power profiles, the notification server, the system tray (StatusNotifierWatcher and host, DBusMenu), MPRIS |
 | `hypertk-svc-network` | NetworkManager: devices, access points, connections and their settings, Wi-Fi, hotspot, VPN, and the secret agent (`org.freedesktop.NetworkManager.SecretAgent`) |
@@ -242,8 +265,8 @@ One cargo workspace, every crate `version = "0.0.1"`,
 | `hypertk-svc-hardware` | backlight (sysfs, written through logind's `SetBrightness`), IIO sensors (accelerometer, light) read from sysfs, rfkill (`/dev/rfkill`), LEDs (torch), switches, gamepads (evdev) |
 | `hypertk-video` | the video player on Vulkan Video (section 15) |
 
-`xtask`: `license-check`, `check-glibc`, `rig` (the nested test compositor),
-`dist`.
+`xtask`: `license-check`, `check-glibc`, `check-lua-features` (mlua never
+with `send` or `async`), `rig` (the nested test compositor), `dist`.
 
 ## 4. Process, threads and the event loop
 
@@ -298,15 +321,17 @@ code `hyperwm-scanner` generates for the client side is written against them
   viewporter, fractional-scale-v1, linux-dmabuf-v1, linux-drm-syncobj-v1,
   presentation-time, fifo-v1, commit-timing-v1, color-management-v1,
   cursor-shape-v1, tablet-v2, pointer-gestures-v1, relative-pointer-v1,
-  text-input-v3, input-method-v2 (unstable, as in Hyprland's tree),
+  text-input-v3, input-method-v2 (unstable, as vendored by Hyprland 0.57.2),
   ext-session-lock-v1, ext-idle-notify-v1, idle-inhibit-v1,
   ext-foreign-toplevel-list-v1, ext-image-capture-source-v1,
   ext-image-copy-capture-v1, xdg-activation-v1, primary-selection-v1,
   single-pixel-buffer-v1, xdg-output-v1; from wlr-protocols: layer-shell-v1,
   virtual-keyboard-v1, foreign-toplevel-management-v1, screencopy-v1,
-  gamma-control-v1, data-control-v1; from hyprland-protocols:
-  toplevel-export-v1, ctm-control-v1, focus-grab-v1, global-shortcuts-v1,
-  surface-v1, lock-notify-v1.
+  gamma-control-v1, data-control-v1; from HyperWM's protocols (hyprland-protocols'
+  files under HyperWM's names, BSD-3-Clause): hyperwm-toplevel-export-v1 and
+  hyperwm-ctm-control-v1 (version 2). The other protocols HyperWM offers
+  (focus-grab, global-shortcuts, surface, lock-notify, toplevel-mapping,
+  input-capture) are not vendored.
 
 ## 6. Vulkan, presentation and colour
 
@@ -326,7 +351,7 @@ mpvbackground's HDR at 8 bits), and video frames presented without a copy.
 ### Device and buffers
 
 - `zwp_linux_dmabuf_v1` v4+ feedback gives the compositor's main device
-  (`dev_t`) and its formats and modifiers per tranche; `hypertk-vk` picks the
+  (`dev_t`) and its formats and modifiers per tranche; `hyperwm-vulkan` picks the
   `VkPhysicalDevice` with the same DRM node (`VK_EXT_physical_device_drm`) and
   intersects the formats and modifiers with what the device can render
   (`VK_EXT_image_drm_format_modifier`).
@@ -334,7 +359,7 @@ mpvbackground's HDR at 8 bits), and video frames presented without a copy.
   exportable dmabufs (`VK_EXT_external_memory_dma_buf`, `VK_KHR_external_memory_fd`),
   each wrapped once into a `wl_buffer` (`zwp_linux_buffer_params_v1`).
 - **Explicit sync** with `wp_linux_drm_syncobj_manager_v1` when the compositor
-  has it (Hyprland does; NVIDIA needs it): the render's binary semaphore is
+  has it (HyperWM does; NVIDIA needs it): the render's binary semaphore is
   exported as a sync_file and imported into a DRM syncobj timeline point
   (acquire); the buffer is reused after the release point signals (waited on
   with a syncobj eventfd in the loop). Without it: implicit sync through
@@ -374,6 +399,16 @@ mpvbackground's HDR at 8 bits), and video frames presented without a copy.
   passthrough (mpvbackground's `set_luminances(50, peak, 203)` rule), or sRGB
   with tone mapping; buffers are 10-bit (`A2B10G10R10`) or half float when the
   compositor offers them.
+- Embedded, video frames reach the compositor as external images
+  (hypertk-video's shared-image output) that carry their own description:
+  each `SharedFrame` names its transfer (PQ/BT.2020 in passthrough, gamma
+  2.2 when HDR content is tone mapped, sRGB for SDR content), its peak after
+  the player's compression and the stream's mastering display, MaxCLL and
+  MaxFALL; the shell describes the frame with them (maximum luminance = that
+  peak, the light levels limited to it), so that the compositor shows the
+  frames 1:1 below the panel's peak instead of tone mapping them a second
+  time. The passthrough target peak is the output's (its colour
+  description's maximum) unless the settings name one.
 
 ## 7. The scene and the renderer
 
@@ -542,15 +577,72 @@ keyboard follows other applications' focused text fields through the AT-SPI
 client side (`atspi`, Apache-2.0 OR MIT), as the QML shell does for X11
 applications.
 
-## 13. Settings: dconf
+## 13. Settings: Lua files, the state file and dconf
 
-All of HyperDE's settings live in dconf. dconf and GLib are LGPL, so HyperTK
-implements the formats and the protocol itself, compatible with them, so that
-`gsettings`, `dconf`, dconf-editor and GTK applications keep working:
+HyperDE's settings live in Lua files under one configuration directory
+(`$HYPERDE_CONFIG_DIR`, else `$XDG_CONFIG_HOME/HyperDE`): `hyperwm.lua`,
+`hyper-shell.lua` and `hyperde.lua`, each with a module directory
+`<file>.d/`, above packaged defaults and the built-ins of each program's
+catalogue. In every layer the main file is evaluated before the layer's
+modules, so the modules win (inside a `.d` directory the earlier name wins:
+`00-x.lua` beats `10-y.lua` beats `99-z.lua`, the opposite of `sysctl.d`). The
+priority, highest first: the runtime layer, the user's modules, the user's
+main file, the packaged mode overlay's modules and main file, the packaged
+defaults' modules and main file, then the built-in values; a file sees (and
+may read) only what files of a lower rank set before it. The files, the layers and their priority, the `require`
+rules, errors and safe mode are described in HyperWM's `docs/CONFIG.md`.
+There is no migration: settings kept in dconf or in older configuration
+files are not read, and the Lua files are the only source (CONFIG.md
+section 12). The shell's runtime state (pins, tile layout, toggles) is a
+machine-written state file, `$XDG_STATE_HOME/HyperDE/hyper-shell-state.lua`.
+Two crates hold the machinery (their frozen contracts are
+`docs/api/hypertk-luaconf.md` and `docs/api/hypertk-luaedit.md`):
+
+- `hypertk-luaconf`: locations, plans (which files, in which rank),
+  catalogues, the per-file staging of one generation, data-file evaluation
+  (`data::evaluate`, a fresh restricted Lua state per generation), the
+  inotify watcher (with a hypertk-core adapter), the settings lock, atomic
+  writes and the state file;
+- `hypertk-luaedit`: a lossless Lua tokenizer and statement scanner that
+  finds the literal a config call sets and edits exactly that span.
+
+The toolkit binds settings to properties (`crate::settings`): a key's value
+is a `Prop`, and writing the property writes the key. `Setting<T>` is
+generic over a `SettingBackend` (one key: get, set, reset, writability with
+a reason, provenance, change notifications):
+
+- the luaconf backend: `LuaSettings`, one shared source per data program
+  (`hyper-shell.lua` or `hyperde.lua`) that evaluates the program's files
+  once per generation, keeps the `Snapshot` and the state file, follows
+  both through the luaconf watcher on the app's event loop
+  (`App::lua_settings`) and notifies the props whose keys changed. Values
+  cross as GVariants typed by the catalogue, so `Setting<T: ToVariant +
+  FromVariant>` is unchanged for its users;
+- `settings::writer::DataFileWriter`, the write model for data files
+  (docs/api/hypertk.md section 11.4), public so that the settings app reuses it:
+  a settings app writes only the user's main file: a value whose winner is a
+  literal in the main file is replaced there, one whose winner is the
+  overlay, the defaults, the built-ins or nowhere is inserted into it, and
+  one that equals what the chain gives below the main file is removed instead
+  of pinned. A setting whose winner is a user module or another helper file
+  is locked ("Set in hyper-shell.lua.d/20-x.lua", because writing the main
+  file would not change the effective value), as is one computed by code
+  ("Set by code in hyper-shell.lua:12"), or in safe mode or a file that
+  cannot be edited; every write holds the settings lock, verifies the
+  edit, writes atomically, marks its own write for the watcher's echo
+  suppression and checks the result by evaluating again;
+- the dconf backend (feature `dconf`, on by default): a key of a GSettings
+  schema, for what still lives in dconf (the GTK bridge's targets and the
+  proxy password).
+
+dconf stays available, compatible with GLib, because GTK applications read
+it: the shell's bridge writes their keys from `hyper-shell.lua`. dconf and
+GLib are LGPL, so HyperTK implements the formats and the protocol itself:
 
 - `hypertk-gvariant`: the GVariant type system, the serialised normal form
   (alignment, framing offsets, maybe and variant encodings, both endiannesses)
-  and the text form.
+  and the text form. It is also the value currency between `Setting<T>` and
+  its backends.
 - `hypertk-gvdb`: the GVDB container (header, hash table, chained buckets,
   string and list items), read through mmap and written atomically
   (temporary file and rename).
@@ -571,12 +663,11 @@ implements the formats and the protocol itself, compatible with them, so that
     `Notify(s, as, s)`;
   - GSettings schemas: `.gschema.xml` parsing, compilation to GLib's
     `gschemas.compiled` layout, and typed access with defaults, ranges and
-    choices from the compiled schemas;
-  - a one-way migration tool from the old settings (hyper-shell's
-    `settings.json` and HyperDE's per-component directories under
-    `$XDG_CONFIG_HOME/hyperde/`), run once.
-- The toolkit binds settings to properties: a key's value is a `Prop`, and
-  writing the property writes the key.
+    choices from the compiled schemas.
+
+`App::dconf`, `App::watch_dconf`, `App::settings` and the `hypertk::dconf`
+re-export sit behind the `hypertk` crate's feature `dconf`; without it the
+toolkit builds and links no dconf code.
 
 Compatibility tests run GLib's own tools against our files and service when
 they are installed (as external programs in the isolated environment, never
@@ -591,14 +682,16 @@ created on first use and fed by async tasks on the local executor:
   honoured) and inhibition, the input method (`zwp_input_method_v2`, surrounding
   text, content type, commits, popups) and virtual keyboard, foreign toplevels
   (list, activate, close, minimise state) with live thumbnails captured as
-  dmabufs into Vulkan textures (`hyprland_toplevel_export_v1`, or
+  dmabufs into Vulkan textures (`hyperwm_toplevel_export_v1`, or
   `ext_image_copy_capture_v1`), outputs with their colour descriptions, screen
   capture (screenshots, colour picker), gamma and CTM (night light, screen
   effects), clipboard. With the embedded backend these become calls into the
   compositor (section 2).
-- **Compositor IPC**: Hyprland's request and event sockets, typed and
-  reactive (monitors, workspaces, clients, devices, layers, workspace rules,
-  options, `locked`), dispatch; HyperWM answers the same way.
+- **Compositor IPC**: HyperWM's request and event sockets
+  (`$XDG_RUNTIME_DIR/hyperwm/<signature>/.socket.sock` and `.socket2.sock`),
+  typed and reactive (monitors, workspaces, clients, devices, layers,
+  workspace rules, options, `locked`), dispatch with HyperWM's classic
+  `dispatch NAME ARGUMENT` syntax.
 - **System (D-Bus)**: logind/elogind (lock and unlock signals, sleep,
   inhibitors, power actions, `SetBrightness`), UPower and power profiles, the
   notification server, the system tray (StatusNotifierWatcher when none runs,
@@ -647,8 +740,11 @@ mpvbackground's behaviour (its README is the specification): per-function
 screens (one, selected or all), idle timer with inhibitors honoured (part of
 the shell's idle policy, section 2), dismissal rules, manual mode, preview,
 fullscreen hold-back, commands (run/kill/toggle/reload/status), with settings
-in dconf. With the embedded backend the video frames reach the compositor's
-scene without a copy, with their HDR description.
+in `hyper-shell.lua` (section 13). With the embedded backend the video frames reach the compositor's
+scene without a copy, each with its own HDR description: PQ/BT.2020 with the
+frame's peak (the content's, at most the output's peak the player compressed
+it to) and the stream's mastering display, MaxCLL and MaxFALL; gamma 2.2 for
+tone-mapped frames (section 6, "Colour").
 
 ## 16. Testing
 
@@ -662,8 +758,8 @@ scene without a copy, with their HDR description.
 - **Wayland tests** against a nested compositor in a private environment:
   `env -i`, a temporary `HOME`, a private `XDG_RUNTIME_DIR` with a short path
   (Unix socket paths are limited to 108 bytes), a private D-Bus, a headless
-  labwc as the parent and Hyprland nested in it (`LIBSEAT_BACKEND=seatd`),
-  outputs created through `hyprctl`, screenshots compared with expectations.
+  labwc as the parent and HyperWM nested in it (`LIBSEAT_BACKEND=seatd`),
+  outputs created through `hyperctl`, screenshots compared with expectations.
   `cargo xtask rig` starts and stops it; the user's session and files are
   never touched.
 - **dconf compatibility**: GLib's `gsettings` and `dconf` (when installed)
@@ -673,6 +769,13 @@ scene without a copy, with their HDR description.
   fails on any package whose license expression has a term outside the
   allowlist, or whose name belongs to the Smithay organization; the same check
   runs as a `#[test]`, so `cargo test` fails too.
+- **Embedded tests** on `hypertk-fake-host`: the backend's registration,
+  loop, input, lock and isolation (`tests/embedded_backend.rs`,
+  `embedded_isolation.rs`) and the parity of the two backends, pixel for
+  pixel, with the kiosk case and the image pool's memory
+  (`tests/embedded_parity.rs`); the shell's embedded binary is started in
+  process on HyperWM's headless compositor (hyper-shell-rust's
+  `crates/hyper-shell-embedded/tests`).
 - **glibc check**: `cargo xtask check-glibc` runs the rustup check of section
   1 for the whole workspace, all targets.
 
@@ -735,11 +838,10 @@ Open points:
 4. **The wire split**: `hypertk-wayland-client` depends on
    `hyperwm-wayland-server` for `wire` until HyperWM makes
    `hyperwm-wayland-wire` (its API.md section 1).
-5. **One Vulkan device.** In the embedded process HyperWM's `hyperwm-vulkan`
-   and `hypertk-vk` meet in one low-level crate; which one stays is decided by
-   comparing them before the embedded backend is built. The static TLS
-   workaround of `hypertk-vk` (`crates/vk/src/static_tls.rs`) stays in
-   whichever does; HyperWM's binary needs it as well.
+5. **One Vulkan device** (decided in fleet 4): `hyperwm-vulkan` stayed and
+   `hypertk-vk` is deleted; HyperTK's crates call hyperwm-vulkan (mapping in
+   docs/EMBEDDED.md section 3.1), and `hyperwm_vulkan::static_tls::reserve`
+   is the one static TLS workaround.
 6. **The login screen**: the shell in a greeter mode, with a display manager
    daemon of its own instead of greetd (GPL-3, ideas only), is undecided.
 7. **HyperDE's D-Bus interfaces** for the end-session dialog and for the

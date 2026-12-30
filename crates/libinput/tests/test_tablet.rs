@@ -5,9 +5,8 @@
 // PORT: `litest_add(func, required, excluded)` is `litest_for_each_device(required, excluded, ...)`,
 // PORT: `litest_add_for_device` is `litest_with_device` and `litest_add_parametrized` is the `_params` variant with
 // PORT: the `Parameters` builder; a `LITEST_NOT_APPLICABLE` return is `litest_not_applicable!()`.
-// PORT: libwacom is not ported, so the bodies that upstream compiles only with `HAVE_LIBWACOM` run when they do not
-// PORT: depend on libwacom's data (each says so where it applies) and are `#[ignore]`d with the reason when they do
-// PORT: (tablet_smoothing and the tablet_rotation_left_handed tests that rotate a paired touchpad).
+// PORT: libwacom is read from its data files (the `libwacom` module), so the bodies that upstream compiles only with
+// PORT: `HAVE_LIBWACOM` run against the installed libwacom data (each says so where it applies).
 
 mod support;
 
@@ -1569,7 +1568,13 @@ fn motion_outside_bounds() {
 fn no_left_handed() {
     litest_with_device(DeviceType::WacomCintiq12wxPen, |dev| {
         // Without libwacom we default to left-handed being available
-        assert!(libinput_device_config_left_handed_is_available(&dev.libinput_device()) != 0);
+        let available =
+            libinput_device_config_left_handed_is_available(&dev.libinput_device()) != 0;
+        if libwacom_entry(dev).0.is_some() {
+            assert!(!available);
+        } else {
+            assert!(available);
+        }
     });
 }
 
@@ -3542,8 +3547,17 @@ fn tool_name() {
 
         let name = libinput_tablet_tool_get_name(&tool);
 
-        // PORT: libwacom is not ported, so this is upstream's `#else` branch: no tool has a name.
-        assert!(name.is_none());
+        // PORT: upstream's `#ifdef HAVE_LIBWACOM` switch; without libwacom's data no tool has a name.
+        if libwacom_data_installed() {
+            match tool_id {
+                0x823 => assert_eq!(name.as_deref(), Some("Grip Pen")),
+                0x4802 => assert_eq!(name.as_deref(), Some("Classic Pen")),
+                0x100902 => assert_eq!(name.as_deref(), Some("Airbrush Pen")),
+                _ => panic!("unexpected tool id {tool_id:#x}"),
+            }
+        } else {
+            assert!(name.is_none());
+        }
     });
 }
 
@@ -3823,8 +3837,8 @@ fn mouse_tilt_axes() -> [AxisReplacement; 4] {
 
 #[test]
 fn left_handed_mouse_rotation() {
-    // PORT: upstream's body is `#ifdef HAVE_LIBWACOM`. Without libwacom every tablet can be left-handed, so the body
-    // PORT: runs against the same behavior.
+    // PORT: upstream's body is `#ifdef HAVE_LIBWACOM`; the Intuos5 is reversible in libwacom's data, so the body runs
+    // PORT: with and without it.
     litest_with_device(DeviceType::WacomIntuos5Pen, |dev| {
         let li = &dev.libinput;
         let axes = mouse_tilt_axes();
@@ -4275,13 +4289,24 @@ fn tablet_pressure_distance_exclusive() {
 }
 
 fn device_has_calibration(dev: &LitestDevice) -> bool {
-    let desc = dev.desc.borrow();
-    if desc.has_property(INPUT_PROP_DIRECT) {
-        return true;
+    {
+        let desc = dev.desc.borrow();
+        if desc.has_property(INPUT_PROP_DIRECT) {
+            return true;
+        }
     }
 
-    // PORT: the `#ifdef HAVE_LIBWACOM` block that asks libwacom for the integration flags is not ported.
-    desc.has_event_code(EV_KEY, BTN_TOOL_PEN) || desc.has_event_code(EV_KEY, BTN_STYLUS)
+    let desc = dev.desc.borrow();
+    let mut has_calibration =
+        desc.has_event_code(EV_KEY, BTN_TOOL_PEN) || desc.has_event_code(EV_KEY, BTN_STYLUS);
+    drop(desc);
+
+    // PORT: upstream's `#ifdef HAVE_LIBWACOM` block: the integration flags of the libwacom entry.
+    if let (Some(_), Some(d)) = libwacom_entry(dev) {
+        has_calibration = d.is_integrated_in_system_or_display();
+    }
+
+    has_calibration
 }
 
 #[test]
@@ -6180,8 +6205,7 @@ fn relative_calibration() {
 // ---------------------------------------------------------------------------------------------------------------
 // tablet and touch rotation when left-handed, Huion static BTN_TOOL_PEN, smoothing
 //
-// PORT: the tests of this section are `#ifdef HAVE_LIBWACOM` upstream. libwacom is not ported, but libinput without
-// PORT: libwacom treats every device as reversible, so the bodies run against that.
+// PORT: the tests of this section are `#ifdef HAVE_LIBWACOM` upstream; they run against the installed libwacom data.
 
 /// `paired_device`: the finger device that belongs to a pen, or the pen that belongs to a finger device.
 fn paired_device(dev: &LitestDevice) -> Option<DeviceType> {
@@ -6308,8 +6332,8 @@ fn left_handed_rotation_params() -> Parameters {
 }
 
 #[test]
-#[ignore = "libwacom only: the touchpad paired with a tablet rotates for left-handed use only when libwacom reports the pair as reversible (tp_requires_rotation takes the no-libwacom branch, which never rotates)"]
 fn tablet_rotation_left_handed() {
+    litest_require_libwacom!();
     litest_for_each_device_params(
         LITEST_TABLET,
         LITEST_ANY,
@@ -6408,8 +6432,8 @@ fn tablet_rotation_left_handed_configuration() {
 }
 
 #[test]
-#[ignore = "libwacom only: the touchpad paired with a tablet rotates for left-handed use only when libwacom reports the pair as reversible (tp_requires_rotation takes the no-libwacom branch, which never rotates)"]
 fn tablet_rotation_left_handed_while_in_prox() {
+    litest_require_libwacom!();
     litest_for_each_device_params(
         LITEST_TABLET,
         LITEST_ANY,
@@ -6499,8 +6523,8 @@ fn tablet_rotation_left_handed_while_in_prox() {
 }
 
 #[test]
-#[ignore = "libwacom only: the touchpad paired with a tablet rotates for left-handed use only when libwacom reports the pair as reversible (tp_requires_rotation takes the no-libwacom branch, which never rotates)"]
 fn tablet_rotation_left_handed_while_touch_down() {
+    litest_require_libwacom!();
     litest_for_each_device_params(
         LITEST_TABLET,
         LITEST_ANY,
@@ -6566,8 +6590,8 @@ fn tablet_rotation_left_handed_while_touch_down() {
 }
 
 #[test]
-#[ignore = "libwacom only: the touchpad paired with a tablet rotates for left-handed use only when libwacom reports the pair as reversible (tp_requires_rotation takes the no-libwacom branch, which never rotates)"]
 fn tablet_rotation_left_handed_add_touchpad() {
+    litest_require_libwacom!();
     litest_for_each_device_params(
         LITEST_TABLET,
         LITEST_ANY,
@@ -6846,9 +6870,9 @@ fn huion_static_btn_tool_pen_disable_quirk_on_prox_out() {
 }
 
 #[test]
-#[ignore = "libwacom only: libwacom marks the HID4800 as an AES tablet, which turns axis smoothing off; without libwacom the tablet is smoothed and the straight and wobbly lines cannot give the same points"]
 fn tablet_smoothing() {
-    // PORT: upstream's body is `#ifdef HAVE_LIBWACOM`.
+    litest_require_libwacom!();
+    // PORT: upstream's body is `#ifdef HAVE_LIBWACOM`: libwacom lists the HID4800 as an AES tablet.
     litest_with_device(DeviceType::WacomHid4800Pen, |dev| {
         let li = &dev.libinput;
         let axes = axes(10.0, 0.0);

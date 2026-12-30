@@ -1,0 +1,16 @@
+[Device]
+Name=Fixture Intuos5 pad
+DeviceMatch=usb|056a|0027
+Class=Intuos5
+IntegratedIn=
+Styli=@intuos5;
+
+[Features]
+Stylus=true
+Reversible=true
+StatusLEDs=Ring
+
+[Buttons]
+Left=A;B;C;D;E;F;G;H;I
+Ring=A
+RingNumModes=4

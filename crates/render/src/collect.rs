@@ -557,8 +557,8 @@ impl<'a> Collector<'a> {
     fn new_page(&mut self, format: GlyphFormat) -> Result<usize, crate::Error> {
         let size = self.atlas.size;
         let (vk_format, bpp) = match format {
-            GlyphFormat::Alpha8 => (hypertk_vk::vk::Format::R8_UNORM, 1),
-            GlyphFormat::Rgba8Premultiplied => (hypertk_vk::vk::Format::R8G8B8A8_UNORM, 4),
+            GlyphFormat::Alpha8 => (hyperwm_vulkan::vk::Format::R8_UNORM, 1),
+            GlyphFormat::Rgba8Premultiplied => (hyperwm_vulkan::vk::Format::R8G8B8A8_UNORM, 4),
         };
         let texture = self.registry.create(self.gpu, size, size, vk_format, 1)?;
         let zeros = vec![0u8; (size * size) as usize * bpp];
@@ -644,8 +644,10 @@ impl<'a> Collector<'a> {
             area.height as f32,
         );
         // The shader applied qt_Opacity already.
-        let mut prim = Prim::new(self.ndc(parent), quad, 0.0, 0.0).with_clip(Some(&clip));
+        let mut prim = Prim::new(self.ndc(parent), quad, 0.0, image_flags::LAYER as f32)
+            .with_clip(Some(&clip));
         prim.color0 = [1.0; 4];
+        prim.params = layer_params(area);
         self.push(
             parent,
             PipelineKind::Image,
@@ -790,10 +792,15 @@ impl<'a> Collector<'a> {
                         .push(PassEffect::Shadow { blur: chain, image });
                     let d = linear_map(local, *offset);
                     let shadow_quad = quad.translate(d.x * self.scale, d.y * self.scale);
-                    let mut prim =
-                        Prim::new(to_ndc, shadow_quad, 0.0, image_flags::COLORIZE as f32)
-                            .with_clip(clip.as_ref());
+                    let mut prim = Prim::new(
+                        to_ndc,
+                        shadow_quad,
+                        0.0,
+                        (image_flags::COLORIZE | image_flags::LAYER) as f32,
+                    )
+                    .with_clip(clip.as_ref());
                     prim.color0 = premul(*color, opacity);
+                    prim.params = layer_params(area);
                     self.push(
                         parent,
                         PipelineKind::Image,
@@ -857,8 +864,10 @@ impl<'a> Collector<'a> {
                 }
             }
         }
-        let mut prim = Prim::new(to_ndc, quad, 0.0, flags as f32).with_clip(clip.as_ref());
+        let mut prim = Prim::new(to_ndc, quad, 0.0, (flags | image_flags::LAYER) as f32)
+            .with_clip(clip.as_ref());
         prim.color0 = color0;
+        prim.params = layer_params(area);
         self.push(
             parent,
             PipelineKind::Image,
@@ -885,16 +894,18 @@ impl<'a> Collector<'a> {
         };
         let unit = Rect::new(0.0, 0.0, 1.0, 1.0);
         // Down passes read level i - 1, up passes read level i.
+        // `params.xy` is the source level's size in texels: pool images
+        // may be larger, so the shaders map onto (and clamp to) that area.
         for i in 1..=levels as usize {
             let (sw, sh) = sizes[i - 1];
             let mut prim = Prim::new(full, unit, 0.0, 0.0);
-            prim.params = [0.5 / sw as f32, 0.5 / sh as f32, offset, 0.0];
+            prim.params = [sw as f32, sh as f32, offset, 0.0];
             self.frame.prims.push(prim);
         }
         for i in (1..=levels as usize).rev() {
             let (sw, sh) = sizes[i];
             let mut prim = Prim::new(full, unit, 0.0, 0.0);
-            prim.params = [0.5 / sw as f32, 0.5 / sh as f32, offset, 0.0];
+            prim.params = [sw as f32, sh as f32, offset, 0.0];
             self.frame.prims.push(prim);
         }
         BlurChain { levels, first }
@@ -928,6 +939,12 @@ pub(crate) fn blur_levels(radius: f32) -> (u32, f32) {
         }
     }
     (6, MAX_OFFSET)
+}
+
+/// `params` of a primitive compositing a layer pass of `area`: the size of
+/// the pass in texels of its pool image (`image_flags::LAYER`).
+fn layer_params(area: IRect) -> [f32; 4] {
+    [area.width as f32, area.height as f32, 0.0, 0.0]
 }
 
 /// Sizes of blur levels 0..=levels.

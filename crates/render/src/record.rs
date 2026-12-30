@@ -7,8 +7,9 @@ use hypertk_core::geom::IRect;
 use hypertk_scene::Scene;
 use hypertk_text::FontDb;
 use std::rc::Rc;
+use std::time::Instant;
 
-use hypertk_vk::{BinarySemaphore, Buffer, CommandPool, ash, vk};
+use hyperwm_vulkan::{BinarySemaphore, Buffer, CommandPool, ash, vk};
 
 use crate::collect::{BlurChain, Cmd, Collector, Frame, PassEffect, TexRef, level_sizes};
 use crate::gpu::{Gpu, PipelineKind, SamplerKey};
@@ -214,7 +215,11 @@ impl Renderer {
             self.timeline.wait(previous, None)?;
         }
         let completed = self.timeline.value()?;
+        let now = Instant::now();
         self.registry.collect_dropped();
+        // Offscreen images and atlas pages nobody used for a while go
+        // before this frame acquires its own (pool indices change).
+        self.trim_pools(completed, now);
         self.registry.destroy_completed(&self.gpu, completed);
         self.frames[slot_index].reset(&self.gpu)?;
 
@@ -334,6 +339,7 @@ impl Renderer {
             white: self.white,
             white_set,
             serial,
+            now,
             cb,
             frame: &frame,
             images: vec![Vec::new(); frame.passes.len()],
@@ -436,7 +442,7 @@ impl Renderer {
                 continue;
             };
             let imported = BinarySemaphore::new(&self.gpu.ctx, false).and_then(|semaphore| {
-                let dup = fence.try_clone().map_err(hypertk_vk::Error::Io)?;
+                let dup = fence.try_clone().map_err(hyperwm_vulkan::Error::Io)?;
                 semaphore.import_sync_file(dup).map(|()| semaphore)
             });
             match imported {
@@ -446,7 +452,7 @@ impl Renderer {
                 }
                 Err(e) => {
                     log::debug!("importing an acquire fence failed ({e}); waiting on the CPU");
-                    let _ = hypertk_vk::drm::sync_file::wait(
+                    let _ = hyperwm_vulkan::sync::wait_sync_file(
                         std::os::fd::AsFd::as_fd(&fence),
                         Some(std::time::Duration::from_secs(5)),
                     );
@@ -523,6 +529,8 @@ struct Recorder<'a> {
     white: u64,
     white_set: vk::DescriptorSet,
     serial: u64,
+    /// When the frame started (pool images remember their last use).
+    now: Instant,
     cb: vk::CommandBuffer,
     frame: &'a Frame,
     /// Offscreen pool indices of every layer pass's images.
@@ -914,12 +922,15 @@ impl Recorder<'_> {
         let (w, h) = (p.area.width as u32, p.area.height as u32);
         let mut images = Vec::with_capacity(p.image_count);
         for _ in 0..p.image_count {
-            images.push(self.offscreen.acquire(self.gpu, w, h, self.serial)?);
+            images.push(
+                self.offscreen
+                    .acquire(self.gpu, w, h, self.serial, self.now)?,
+            );
         }
         self.images[pass] = images.clone();
         let content = images[0];
         self.offscreen_layout(content, vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL);
-        self.begin_offscreen(content, true);
+        self.begin_offscreen(content, true, (w, h));
         self.draw_pass(pass, OFFSCREEN_FORMAT, None)?;
         // SAFETY: matches begin_offscreen.
         unsafe { self.device().cmd_end_rendering(self.cb) };
@@ -937,7 +948,9 @@ impl Recorder<'_> {
         Ok(())
     }
 
-    fn begin_offscreen(&mut self, index: usize, clear: bool) {
+    /// Starts rendering into the top-left `size` texels of a pool image
+    /// (its extent may be larger; nothing samples outside that area).
+    fn begin_offscreen(&mut self, index: usize, clear: bool, size: (u32, u32)) {
         let o = &self.offscreen.images[index];
         let attachments = [vk::RenderingAttachmentInfo::default()
             .image_view(o.image.view)
@@ -954,7 +967,10 @@ impl Recorder<'_> {
         let info = vk::RenderingInfo::default()
             .render_area(vk::Rect2D {
                 offset: vk::Offset2D::default(),
-                extent: o.image.extent,
+                extent: vk::Extent2D {
+                    width: size.0,
+                    height: size.1,
+                },
             })
             .layer_count(1)
             .color_attachments(&attachments);
@@ -963,7 +979,8 @@ impl Recorder<'_> {
     }
 
     /// A dual Kawase blur from `src` into `dst` (they may be the same
-    /// image).
+    /// image), both holding `width × height` texels; level `i` uses
+    /// `level_sizes(width, height)[i]` texels of its image.
     fn blur(
         &mut self,
         src: usize,
@@ -976,27 +993,54 @@ impl Recorder<'_> {
         let sizes = level_sizes(width, height, chain.levels);
         let mut temps = vec![src];
         for &(w, h) in &sizes[1..] {
-            temps.push(self.offscreen.acquire(self.gpu, w, h, self.serial)?);
+            temps.push(
+                self.offscreen
+                    .acquire(self.gpu, w, h, self.serial, self.now)?,
+            );
         }
         let down = self
             .gpu
             .pipeline(PipelineKind::BlurDown, OFFSCREEN_FORMAT)?;
         let up = self.gpu.pipeline(PipelineKind::BlurUp, OFFSCREEN_FORMAT)?;
         for i in 1..=levels {
-            self.blur_pass(down, temps[i - 1], temps[i], chain.first + (i - 1) as u32);
+            self.blur_pass(
+                down,
+                temps[i - 1],
+                temps[i],
+                sizes[i],
+                chain.first + (i - 1) as u32,
+            );
         }
         for (k, i) in (1..=levels).rev().enumerate() {
             let out = if i == 1 { dst } else { temps[i - 1] };
-            self.blur_pass(up, temps[i], out, chain.first + (levels + k) as u32);
+            self.blur_pass(
+                up,
+                temps[i],
+                out,
+                sizes[i - 1],
+                chain.first + (levels + k) as u32,
+            );
         }
         Ok(())
     }
 
-    fn blur_pass(&mut self, pipeline: vk::Pipeline, src: usize, dst: usize, prim: u32) {
+    /// One blur pass into the top-left `size` texels of `dst`; the
+    /// primitive maps them onto the source level's texels.
+    fn blur_pass(
+        &mut self,
+        pipeline: vk::Pipeline,
+        src: usize,
+        dst: usize,
+        size: (u32, u32),
+        prim: u32,
+    ) {
         self.offscreen_layout(src, vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL);
         self.offscreen_layout(dst, vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL);
-        self.begin_offscreen(dst, false);
-        let extent = self.offscreen.images[dst].image.extent;
+        self.begin_offscreen(dst, false, size);
+        let extent = vk::Extent2D {
+            width: size.0,
+            height: size.1,
+        };
         let sets = [
             self.slot.set0,
             self.offscreen.images[src].set.set,

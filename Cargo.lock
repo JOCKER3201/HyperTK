@@ -295,6 +295,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "bstr"
+version = "1.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a680398c10c7bc0488067c4612226ea905a85f607134b69f3068d505d58c4214"
+dependencies = [
+ "memchr",
+ "serde_core",
+]
+
+[[package]]
 name = "bumpalo"
 version = "3.20.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -325,6 +335,16 @@ name = "byteorder-lite"
 version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8f1fe948ff07f4bd06c30984e69f5b4899c516a3ef74f34df92a2df2ab535495"
+
+[[package]]
+name = "cc"
+version = "1.16.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7739e4728d64ba8d226aaa7b43327ae0f9c96845bd55e846e2611132900b3be4"
+dependencies = [
+ "find-msvc-tools",
+ "shlex",
+]
 
 [[package]]
 name = "cfg-if"
@@ -388,6 +408,12 @@ name = "data-url"
 version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "be1e0bca6c3637f992fc1cc7cbc52a78c1ef6db076dbf1059c4323d6a2048376"
+
+[[package]]
+name = "either"
+version = "1.19.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be"
 
 [[package]]
 name = "endi"
@@ -518,6 +544,12 @@ name = "filtra_types"
 version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "41f1c187a92e1ee39a2e70ca7c569d53302c13ed721cce8deefe834595263d9f"
+
+[[package]]
+name = "find-msvc-tools"
+version = "0.1.18"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4bdf85a5bc8b49a7a104626cda0d7687a65acf630529b5486b88f92a0d1160c1"
 
 [[package]]
 name = "flate2"
@@ -690,18 +722,23 @@ dependencies = [
  "hypertk-anim",
  "hypertk-core",
  "hypertk-dconf",
+ "hypertk-fake-host",
  "hypertk-gvariant",
  "hypertk-image",
  "hypertk-input",
+ "hypertk-luaconf",
+ "hypertk-luaedit",
  "hypertk-present",
  "hypertk-protocols",
  "hypertk-render",
  "hypertk-scene",
  "hypertk-shaders",
+ "hypertk-svc-embed",
  "hypertk-text",
- "hypertk-vk",
  "hypertk-wayland-client",
+ "hyperwm-embed",
  "hyperwm-utils",
+ "hyperwm-vulkan",
  "hyperwm-wayland-server",
  "log",
  "rustix",
@@ -770,7 +807,6 @@ dependencies = [
  "log",
  "quick-xml",
  "rustix",
- "serde_json",
  "zbus",
 ]
 
@@ -783,7 +819,7 @@ dependencies = [
  "hypertk-shaders",
  "hypertk-svc-desktop",
  "hypertk-svc-hardware",
- "hypertk-svc-hyprland",
+ "hypertk-svc-hyperwm",
  "hypertk-svc-system",
  "hypertk-svc-wayland",
  "hypertk-xtask",
@@ -798,6 +834,16 @@ name = "hypertk-evdev"
 version = "0.0.1"
 dependencies = [
  "rustix",
+]
+
+[[package]]
+name = "hypertk-fake-host"
+version = "0.0.1"
+dependencies = [
+ "ash",
+ "hyperwm-embed",
+ "hyperwm-vulkan",
+ "log",
 ]
 
 [[package]]
@@ -858,6 +904,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "hypertk-luaconf"
+version = "0.0.1"
+dependencies = [
+ "hypertk-core",
+ "hypertk-gvariant",
+ "hypertk-luaedit",
+ "log",
+ "mlua",
+ "rustix",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "hypertk-luaedit"
+version = "0.0.1"
+
+[[package]]
 name = "hypertk-pipewire"
 version = "0.0.1"
 dependencies = [
@@ -874,9 +938,9 @@ version = "0.0.1"
 dependencies = [
  "hypertk-core",
  "hypertk-protocols",
- "hypertk-vk",
  "hypertk-wayland-client",
  "hyperwm-utils",
+ "hyperwm-vulkan",
  "hyperwm-wayland-server",
  "libc",
  "log",
@@ -902,7 +966,7 @@ dependencies = [
  "hypertk-scene",
  "hypertk-shaders",
  "hypertk-text",
- "hypertk-vk",
+ "hyperwm-vulkan",
  "log",
  "png",
 ]
@@ -946,6 +1010,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "hypertk-svc-embed"
+version = "0.0.1"
+dependencies = [
+ "hypertk-core",
+ "hyperwm-embed",
+ "log",
+]
+
+[[package]]
 name = "hypertk-svc-hardware"
 version = "0.0.1"
 dependencies = [
@@ -958,7 +1031,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "hypertk-svc-hyprland"
+name = "hypertk-svc-hyperwm"
 version = "0.0.1"
 dependencies = [
  "async-io",
@@ -1032,9 +1105,9 @@ dependencies = [
  "hypertk-protocols",
  "hypertk-render",
  "hypertk-scene",
- "hypertk-vk",
  "hypertk-wayland-client",
  "hyperwm-utils",
+ "hyperwm-vulkan",
  "hyperwm-wayland-server",
  "log",
  "png",
@@ -1076,20 +1149,10 @@ dependencies = [
  "hypertk-render",
  "hypertk-scene",
  "hypertk-shaders",
- "hypertk-vk",
  "hypertk-wayland-client",
  "hyperwm-utils",
+ "hyperwm-vulkan",
  "hyperwm-wayland-server",
- "log",
- "rustix",
-]
-
-[[package]]
-name = "hypertk-vk"
-version = "0.0.1"
-dependencies = [
- "ash",
- "libc",
  "log",
  "rustix",
 ]
@@ -1113,6 +1176,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "hyperwm-drm"
+version = "0.0.1"
+dependencies = [
+ "rustix",
+]
+
+[[package]]
+name = "hyperwm-embed"
+version = "0.0.1"
+dependencies = [
+ "ash",
+]
+
+[[package]]
 name = "hyperwm-scanner"
 version = "0.0.1"
 dependencies = [
@@ -1124,6 +1201,15 @@ name = "hyperwm-utils"
 version = "0.0.1"
 dependencies = [
  "libc",
+]
+
+[[package]]
+name = "hyperwm-vulkan"
+version = "0.0.1"
+dependencies = [
+ "ash",
+ "hyperwm-drm",
+ "rustix",
 ]
 
 [[package]]
@@ -1226,10 +1312,44 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53"
 
 [[package]]
+name = "lock_api"
+version = "0.4.14"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "224399e74b87b5f3557511d98dff8b14089b3dadafcab6bb93eab67d3aace965"
+dependencies = [
+ "scopeguard",
+]
+
+[[package]]
 name = "log"
 version = "0.4.35"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
+
+[[package]]
+name = "lua-src"
+version = "551.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fc850974ab58b3b4bb65ac2415a077861a1c16b087629ee01cd04ccb9c82be61"
+dependencies = [
+ "cc",
+]
+
+[[package]]
+name = "luajit-src"
+version = "210.7.5+63c8f1a"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a98fb6f037124098f4c2283286a0431a4bb0b1d243b90ca1a4d34dd268ea5b96"
+dependencies = [
+ "cc",
+ "which",
+]
+
+[[package]]
+name = "maybe-dangling"
+version = "0.1.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "59dbb09ed53f8e4f314e353dc6c1853ae5b4c480a668a422657804a544ea9f65"
 
 [[package]]
 name = "memchr"
@@ -1267,6 +1387,36 @@ dependencies = [
 ]
 
 [[package]]
+name = "mlua"
+version = "0.12.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b9d9ed6deb2d17dbd89b71140f7fb8c6a3e5d897cd1bbc82ffaec1658bed6983"
+dependencies = [
+ "bstr",
+ "either",
+ "libc",
+ "maybe-dangling",
+ "mlua-sys",
+ "num-traits",
+ "parking_lot",
+ "rustc-hash 2.1.5",
+]
+
+[[package]]
+name = "mlua-sys"
+version = "0.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8db86de232224cf3909104dd1a2b46eaf94f0f31e137dd15f1ff185a1e54a31f"
+dependencies = [
+ "cc",
+ "cfg-if",
+ "libc",
+ "lua-src",
+ "luajit-src",
+ "pkg-config",
+]
+
+[[package]]
 name = "naga"
 version = "30.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1287,7 +1437,7 @@ dependencies = [
  "num-traits",
  "once_cell",
  "pp-rs",
- "rustc-hash",
+ "rustc-hash 1.1.0",
  "spirv",
  "thiserror",
  "unicode-ident",
@@ -1301,7 +1451,7 @@ checksum = "590afbf58a6f4f62873cd5cff4468061844bafa1cdf399cc954537c22d768d49"
 dependencies = [
  "hashbrown",
  "indexmap",
- "rustc-hash",
+ "rustc-hash 1.1.0",
  "thiserror",
 ]
 
@@ -1336,6 +1486,29 @@ name = "parking"
 version = "2.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f38d5652c16fde515bb1ecef450ab0f6a219d619a7274976324d5e377f7dceba"
+
+[[package]]
+name = "parking_lot"
+version = "0.12.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "93857453250e3077bd71ff98b6a65ea6621a19bb0f559a85248955ac12c45a1a"
+dependencies = [
+ "lock_api",
+ "parking_lot_core",
+]
+
+[[package]]
+name = "parking_lot_core"
+version = "0.9.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2621685985a2ebf1c516881c026032ac7deafcda1a2c9b7850dc81e3dfcb64c1"
+dependencies = [
+ "cfg-if",
+ "libc",
+ "redox_syscall",
+ "smallvec",
+ "windows-link 0.2.1",
+]
 
 [[package]]
 name = "phf"
@@ -1402,6 +1575,12 @@ dependencies = [
  "fastrand",
  "futures-io",
 ]
+
+[[package]]
+name = "pkg-config"
+version = "0.3.34"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
 
 [[package]]
 name = "png"
@@ -1508,6 +1687,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "redox_syscall"
+version = "0.5.18"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ed2bf2547551a7053d6fdfafda3f938979645c44812fbfcda098faae3f1a362d"
+dependencies = [
+ "bitflags",
+]
+
+[[package]]
 name = "resvg"
 version = "0.51.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1550,6 +1738,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "08d43f7aa6b08d49f382cde6a7982047c3426db949b1424bc4b7ec9ae12c6ce2"
 
 [[package]]
+name = "rustc-hash"
+version = "2.1.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2af34bff64b5830c0d8e220b4e63492bc310b6abc7a97cd7dd4e28899b98ffbf"
+
+[[package]]
 name = "rustix"
 version = "1.1.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1567,6 +1761,12 @@ name = "rustversion"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
+
+[[package]]
+name = "scopeguard"
+version = "1.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
 
 [[package]]
 name = "serde"
@@ -1621,6 +1821,12 @@ dependencies = [
  "quote",
  "syn 3.0.10",
 ]
+
+[[package]]
+name = "shlex"
+version = "2.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 
 [[package]]
 name = "signal-hook-registry"
@@ -1977,6 +2183,15 @@ name = "weezl"
 version = "0.1.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a28ac98ddc8b9274cb41bb4d9d4d5c425b6020c50c46f25559911905610b4a88"
+
+[[package]]
+name = "which"
+version = "8.0.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "02dcfab1bfc27ac683a5d3575510a6790986484b7ff56ccfc0aece0ec490f7db"
+dependencies = [
+ "libc",
+]
 
 [[package]]
 name = "windows-link"

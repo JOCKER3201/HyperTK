@@ -1,25 +1,34 @@
 // HyperTK integration test, no upstream counterpart.
 //
 // CTM control against a fake compositor (HyperWM's server core on a thread).
-// Expected values come from hyprland-ctm-control-v1 (`set_ctm_for_output`
+// Expected values come from hyperwm-ctm-control-v1 (`set_ctm_for_output`
 // with nine `wl_fixed_t` components, `commit`, `destroy`) and from
 // wl_fixed_t's 24.8 format worked out by hand (0.5 is 128, 1.0 is 256,
 // 0.823415 · 256 = 210.79 is 211).
 
 mod control_support;
 
+use std::cell::RefCell;
+use std::rc::Rc;
 use std::time::Duration;
 
 use control_support::{Fake, Log};
 use hypertk_protocols::BindError;
-use hypertk_protocols::hyprland_ctm_control_v1::HYPRLAND_CTM_CONTROL_MANAGER_V1_INTERFACE;
+use hypertk_protocols::hyperwm_ctm_control_v1::HYPERWM_CTM_CONTROL_MANAGER_V1_INTERFACE;
 use hypertk_protocols::wayland::{CcWlOutput, CcWlSeat, WL_OUTPUT_INTERFACE, WL_SEAT_INTERFACE};
 use hypertk_svc_wayland::{Ctm, CtmControl, Error};
 use hyperwm_wayland_server::{Display, Global, Resource};
 
 const WAIT: Duration = Duration::from_secs(5);
 
-fn setup(display: &Display, log: &Log, with_manager: bool) -> (Vec<Global>, ()) {
+/// `hyperwm_ctm_control_manager_v1` event `blocked` (since version 2).
+const BLOCKED: u16 = 0;
+
+/// The manager resources the fake handed out.
+type Managers = Rc<RefCell<Vec<Resource>>>;
+
+fn setup(display: &Display, log: &Log, version: Option<u32>) -> (Vec<Global>, Managers) {
+    let managers = Managers::default();
     let mut globals = Vec::new();
     globals.push(
         Global::create(display, &WL_SEAT_INTERFACE, 5, |client, version, id| {
@@ -47,21 +56,23 @@ fn setup(display: &Display, log: &Log, with_manager: bool) -> (Vec<Global>, ()) 
         )
         .expect("output global"),
     );
-    if with_manager {
+    if let Some(version) = version {
         let manager_log = log.clone();
+        let managers = managers.clone();
         globals.push(
             Global::create(
                 display,
-                &HYPRLAND_CTM_CONTROL_MANAGER_V1_INTERFACE,
-                1,
+                &HYPERWM_CTM_CONTROL_MANAGER_V1_INTERFACE,
+                version,
                 move |client, version, id| {
                     let manager = Resource::create(
                         client,
-                        &HYPRLAND_CTM_CONTROL_MANAGER_V1_INTERFACE,
+                        &HYPERWM_CTM_CONTROL_MANAGER_V1_INTERFACE,
                         version,
                         id,
                     )
                     .expect("manager");
+                    manager_log.push(format!("ctm.bound version={version}"));
                     let log = manager_log.clone();
                     manager.set_dispatcher(move |resource, opcode, mut args| match opcode {
                         // set_ctm_for_output(output, 9 × fixed)
@@ -82,21 +93,28 @@ fn setup(display: &Display, log: &Log, with_manager: bool) -> (Vec<Global>, ()) 
                         }
                         _ => {}
                     });
+                    managers.borrow_mut().push(manager);
                 },
             )
             .expect("ctm global"),
         );
     }
-    (globals, ())
+    (globals, managers)
 }
 
-fn start(with_manager: bool) -> Fake<()> {
+/// A fake compositor that offers the CTM manager at version 2 (what
+/// HyperWM offers) or, with `false`, not at all.
+fn start(with_manager: bool) -> Fake<Managers> {
+    start_at(with_manager.then_some(2))
+}
+
+fn start_at(version: Option<u32>) -> Fake<Managers> {
     Fake::start("control_ctm", move |display, log| {
-        setup(display, log, with_manager)
+        setup(display, log, version)
     })
 }
 
-fn output(fake: &Fake<()>) -> hypertk_wayland_client::Sp<CcWlOutput> {
+fn output(fake: &Fake<Managers>) -> hypertk_wayland_client::Sp<CcWlOutput> {
     CcWlOutput::new(
         fake.globals
             .bind(&WL_OUTPUT_INTERFACE, 1..=4)
@@ -124,6 +142,7 @@ fn set_then_commit_reach_the_compositor_in_order() {
     assert_eq!(
         fake.log.lines(),
         vec![
+            "ctm.bound version=2".to_owned(),
             format!(
                 "set_ctm output={} m=128,0,0,0,256,0,0,0,512",
                 output_proxy.id()
@@ -258,7 +277,7 @@ fn a_missing_manager_is_a_bind_error() {
     assert!(
         matches!(
             error,
-            Error::Bind(BindError::Missing("hyprland_ctm_control_manager_v1"))
+            Error::Bind(BindError::Missing("hyperwm_ctm_control_manager_v1"))
         ),
         "{error}"
     );
@@ -301,4 +320,55 @@ fn the_output_wrapper_is_never_asked_to_send_a_destructor() {
     );
     assert_eq!(fake.log.count("set_ctm"), 4);
     assert_eq!(fake.log.count("output.release"), 0);
+}
+
+#[test]
+fn a_version_1_global_is_bound_at_version_1() {
+    let fake = start_at(Some(1));
+    let output = output(&fake);
+    let output_proxy = output.proxy().expect("output proxy");
+    let control = CtmControl::new(&fake.conn, &fake.globals).expect("control");
+    control.set(&output_proxy, Ctm::IDENTITY).expect("set");
+    control.commit();
+    assert!(fake.log.wait_for_prefix(WAIT, "commit"));
+    assert_eq!(fake.log.with_prefix("ctm.bound"), ["ctm.bound version=1"]);
+}
+
+#[test]
+fn a_blocked_manager_is_destroyed_and_answers_gone() {
+    let fake = start(true);
+    let output = output(&fake);
+    let output_proxy = output.proxy().expect("output proxy");
+    let control = CtmControl::new(&fake.conn, &fake.globals).expect("control");
+    fake.roundtrip();
+    assert_eq!(fake.log.with_prefix("ctm.bound"), ["ctm.bound version=2"]);
+    // Before `blocked` the manager works.
+    control.set(&output_proxy, Ctm::IDENTITY).expect("set");
+
+    fake.run(|managers| managers.borrow()[0].post_event(BLOCKED, vec![]));
+    // The handler destroys the manager, as the protocol asks of the client.
+    assert!(
+        fake.dispatch_until(WAIT, || fake.log.count("ctm.destroy") == 1),
+        "{:?}",
+        fake.log.lines()
+    );
+    assert!(matches!(
+        control.set(&output_proxy, Ctm::diagonal(0.5, 1.0, 1.0)),
+        Err(Error::Gone)
+    ));
+    // Neither the matrix nor a commit reaches the compositor any more.
+    control.commit();
+    fake.roundtrip();
+    assert_eq!(fake.log.count("set_ctm"), 1, "{:?}", fake.log.lines());
+    assert_eq!(fake.log.count("commit"), 0, "{:?}", fake.log.lines());
+    // A refused argument is still reported as such, and `reset` stays quiet.
+    assert!(matches!(
+        control.set(&output_proxy, Ctm::diagonal(-1.0, 1.0, 1.0)),
+        Err(Error::Invalid(_))
+    ));
+    control.reset(&output_proxy);
+    // Dropping the handle sends no second destroy.
+    drop(control);
+    fake.roundtrip();
+    assert_eq!(fake.log.count("ctm.destroy"), 1);
 }

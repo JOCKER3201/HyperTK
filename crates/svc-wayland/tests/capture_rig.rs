@@ -1,27 +1,27 @@
 // HyperTK integration test, no upstream counterpart.
 //
-// The capture services against the rig's nested Hyprland (labwc headless
-// with Hyprland in it, a private bus and runtime directory:
+// The capture services against the rig's nested HyperWM (labwc headless
+// with HyperWM in it, a private bus and runtime directory:
 // `cargo xtask rig run --instance svc-wayland-capture -- cargo test -p
 // hypertk-svc-wayland -- --ignored --test-threads=1`):
 //
 // - an `App` with a `ToplevelWindow` titled `capture-test` (a known
 //   colour, a marker rectangle in its top-left quarter) appears in
 //   `Toplevels` with the App's app id; it is activated through the service;
-//   its identifier equals the `stableId` of its `hyprctl -j clients` entry;
+//   its identifier equals the `stableId` of its `hyperctl -j clients` entry;
 // - a live capture of it (ext-image-copy-capture; dmabuf when the App's
 //   device is the GPU, `wl_shm` on lavapipe) publishes frames of the
 //   window's buffer size, shown by a `CaptureView` in a layer window and
-//   checked by pixels in a grim screenshot; the same by Hyprland address
-//   (hyprland-toplevel-export);
+//   checked by pixels in a grim screenshot; the same by HyperWM address
+//   (hyperwm-toplevel-export);
 // - a screenshot of the output equals grim's; the colour picker reads the
 //   window's known colours;
 // - the outputs' colour descriptions are present (sRGB, not HDR, on the
 //   headless parent);
 // - the window is closed through the service and leaves the list.
 //
-// Programs: `grim` (`$HYPERTK_RIG_GRIM` or `PATH`), `hyprctl`
-// (`$HYPERTK_RIG_HYPRCTL` or `PATH`, the rig puts it there). Expected
+// Programs: `grim` (`$HYPERTK_RIG_GRIM` or `PATH`), `hyperctl`
+// (`$HYPERTK_RIG_HYPERCTL` or `PATH`, the rig puts it there). Expected
 // colours are the values the test sets.
 
 use std::cell::{Cell, RefCell};
@@ -92,7 +92,7 @@ fn rig_command(program: impl Into<OsString>) -> Command {
         "HOME",
         "XDG_RUNTIME_DIR",
         "WAYLAND_DISPLAY",
-        "HYPRLAND_INSTANCE_SIGNATURE",
+        "HYPERWM_INSTANCE_SIGNATURE",
     ] {
         if let Some(value) = std::env::var_os(key) {
             command.env(key, value);
@@ -102,17 +102,17 @@ fn rig_command(program: impl Into<OsString>) -> Command {
     command
 }
 
-fn hyprctl_json(args: &[&str]) -> Json {
-    let output = rig_command(program("hyprctl", "HYPERTK_RIG_HYPRCTL"))
+fn hyperctl_json(args: &[&str]) -> Json {
+    let output = rig_command(program("hyperctl", "HYPERTK_RIG_HYPERCTL"))
         .args(args)
         .output()
-        .expect("hyprctl");
-    assert!(output.status.success(), "hyprctl {args:?} failed");
+        .expect("hyperctl");
+    assert!(output.status.success(), "hyperctl {args:?} failed");
     let text = String::from_utf8(output.stdout).expect("utf-8");
-    Json::parse(&text).unwrap_or_else(|| panic!("hyprctl {args:?}: not JSON: {text}"))
+    Json::parse(&text).unwrap_or_else(|| panic!("hyperctl {args:?}: not JSON: {text}"))
 }
 
-/// A minimal JSON value (hyprctl's output).
+/// A minimal JSON value (hyperctl's output).
 #[derive(Clone, Debug, PartialEq)]
 enum Json {
     Null,
@@ -405,7 +405,7 @@ fn capture_services_in_the_rig() {
     let toplevels = Toplevels::new(&conn, &globals).expect("toplevels");
     assert!(
         toplevels.has_ext_list(),
-        "Hyprland offers ext-foreign-toplevel-list"
+        "HyperWM offers ext-foreign-toplevel-list"
     );
     let changes: Rc<RefCell<Vec<ToplevelsChange>>> = Rc::default();
     let sink = changes.clone();
@@ -428,13 +428,13 @@ fn capture_services_in_the_rig() {
     );
     assert_eq!(toplevels.active(), Some(toplevel.clone()));
 
-    // The identifier is Hyprland's stableId.
-    let clients = hyprctl_json(&["clients", "-j"]);
+    // The identifier is HyperWM's stableId.
+    let clients = hyperctl_json(&["clients", "-j"]);
     let client = clients
         .items()
         .iter()
         .find(|c| c.str("title") == Some(TITLE))
-        .expect("the window in hyprctl clients");
+        .expect("the window in hyperctl clients");
     assert_eq!(toplevel.identifier().as_deref(), client.str("stableId"));
     let address = u64::from_str_radix(
         client
@@ -449,7 +449,7 @@ fn capture_services_in_the_rig() {
         client.pair("size").expect("size"),
     );
     let monitor_id = client.num("monitor").expect("monitor");
-    let monitors = hyprctl_json(&["monitors", "-j"]);
+    let monitors = hyperctl_json(&["monitors", "-j"]);
     let monitor = monitors
         .items()
         .iter()
@@ -552,10 +552,10 @@ fn capture_services_in_the_rig() {
         "thumbnail bottom-right {bottom_right:?}"
     );
 
-    // By Hyprland address (hyprland-toplevel-export).
+    // By HyperWM address (hyperwm-toplevel-export).
     let by_address = capture
         .live(
-            CaptureSource::HyprlandWindow(address),
+            CaptureSource::HyperwmWindow(address),
             LiveOptions::default(),
         )
         .expect("capture by address");
@@ -568,7 +568,7 @@ fn capture_services_in_the_rig() {
     );
     assert_eq!(
         by_address.backend(),
-        Some(CaptureBackend::HyprlandToplevelExport)
+        Some(CaptureBackend::HyperwmToplevelExport)
     );
     assert_eq!(texture.frame().expect("frame").size, buffer);
     drop(demand);

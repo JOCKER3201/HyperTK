@@ -11,7 +11,7 @@
 //! applications (`hypertk-svc-desktop`) in a `ListView` with their theme
 //! icons (`hypertk-image`), a `TextInput`, a colour scheme generated from
 //! an image's pixels (`hypertk-color`; the built-in seed or `--seed`), a
-//! workspace indicator following Hyprland (`hypertk-svc-hyprland`), a
+//! workspace indicator following HyperWM (`hypertk-svc-hyperwm`), a
 //! `PopupWindow` opened by a button, a spring and a tween Behavior, and the
 //! accessibility tree (unless `--no-accessibility`). What happens is logged
 //! at `info` (`HYPERTK_LOG=hypertk_gallery=debug` adds every frame and

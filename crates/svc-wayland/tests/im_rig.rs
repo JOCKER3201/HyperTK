@@ -1,7 +1,7 @@
 // HyperTK integration test, no upstream counterpart.
 //
 // The input method and the virtual keyboard against a real compositor, in
-// the test rig (labwc headless with Hyprland nested in it, a private bus and
+// the test rig (labwc headless with HyperWM nested in it, a private bus and
 // runtime directory; `cargo xtask rig run --instance input-method -- cargo
 // test -p hypertk-svc-wayland --test im_rig -- --ignored --test-threads=1`).
 //
@@ -15,8 +15,8 @@
 // connection of the rig's environment. Expected values come from the
 // protocols (input-method-unstable-v2, text-input-unstable-v3,
 // virtual-keyboard-unstable-v1), from `linux/input-event-codes.h` for the
-// keycodes, and from Hyprland 0.57.2's placement of input popups
-// (`CInputPopup::updateBox`: below the cursor rectangle when it fits, the
+// keycodes, and from HyperWM's placement of input popups
+// (`managers/input/input_method_popup.rs`, `update_box`: below the cursor rectangle when it fits, the
 // rectangle sent relative to the popup).
 
 use std::cell::{Cell, RefCell};
@@ -165,7 +165,7 @@ fn rig_command(program: &PathBuf) -> Command {
         "HOME",
         "XDG_RUNTIME_DIR",
         "WAYLAND_DISPLAY",
-        "HYPRLAND_INSTANCE_SIGNATURE",
+        "HYPERWM_INSTANCE_SIGNATURE",
     ] {
         if let Some(value) = std::env::var_os(key) {
             command.env(key, value);
@@ -175,14 +175,14 @@ fn rig_command(program: &PathBuf) -> Command {
     command
 }
 
-/// The layout position (`at`) of the client with `class` in `hyprctl
+/// The layout position (`at`) of the client with `class` in `hyperctl
 /// clients -j`.
-fn window_position(hyprctl: &PathBuf, class: &str) -> (i32, i32) {
-    let output = rig_command(hyprctl)
+fn window_position(hyperctl: &PathBuf, class: &str) -> (i32, i32) {
+    let output = rig_command(hyperctl)
         .args(["clients", "-j"])
         .output()
-        .expect("hyprctl");
-    assert!(output.status.success(), "hyprctl clients -j");
+        .expect("hyperctl");
+    assert!(output.status.success(), "hyperctl clients -j");
     let json = String::from_utf8_lossy(&output.stdout);
     // The top-level objects of the array (strings hold no braces here).
     let mut objects = Vec::new();
@@ -493,10 +493,10 @@ fn text_and_keys_reach_a_text_client() {
     );
     assert!(popup.is_alive());
     // On screen: the popup's pixels right below the cursor rectangle, at the
-    // window's position (`hyprctl clients -j`) plus the rectangle.
-    match (program("grim"), program("hyprctl")) {
-        (Some(grim), Some(hyprctl)) => {
-            let (x, y) = window_position(&hyprctl, "org.example.hypertk-input-method");
+    // window's position (`hyperctl clients -j`) plus the rectangle.
+    match (program("grim"), program("hyperctl")) {
+        (Some(grim), Some(hyperctl)) => {
+            let (x, y) = window_position(&hyperctl, "org.example.hypertk-input-method");
             // A 10×6 area inside the 40×20 popup below the cursor.
             let region = format!(
                 "{},{} 10x6",
@@ -516,7 +516,7 @@ fn text_and_keys_reach_a_text_client() {
                 &grab(&grim, &region)[..4]
             );
         }
-        _ => println!("skipped: the screenshot check needs grim and hyprctl"),
+        _ => println!("skipped: the screenshot check needs grim and hyperctl"),
     }
 
     // A second input method on a third connection is refused while the

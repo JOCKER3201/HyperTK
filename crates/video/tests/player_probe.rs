@@ -15,7 +15,7 @@ use hypertk_video::types::StreamFormat;
 use hypertk_video::{
     Codec, ColorPrimaries, ContainerFormat, MatrixCoefficients, TransferCharacteristics,
 };
-use hypertk_vk::vk;
+use hyperwm_vulkan::vk;
 use support::{Container, Encoder, Hdr, Spec};
 
 /// A scratch file under the target's temporary directory.

@@ -1,8 +1,8 @@
 Linux kernel DRM uapi headers (include/uapi/drm/drm.h, drm_mode.h, drm_fourcc.h)
 SPDX-License-Identifier: MIT
 
-HyperTK's hypertk-vk crate restates structure layouts, ioctl numbers and
-constants of these headers. The headers carry the following copyright notices:
+HyperTK's hypertk-present crate (its drm module) restates structure layouts,
+ioctl numbers and constants of these headers. The headers carry the following copyright notices:
 
 Copyright 1999 Precision Insight, Inc., Cedar Park, Texas.
 Copyright 2000 VA Linux Systems, Inc., Sunnyvale, California.

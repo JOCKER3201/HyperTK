@@ -1,15 +1,15 @@
 //! HyperTK, no upstream counterpart: live captures of windows and outputs
 //! into GPU textures, written from ext-image-copy-capture-v1,
-//! ext-image-capture-source-v1, hyprland-toplevel-export-v1 (version 2) and
+//! ext-image-capture-source-v1, hyperwm-toplevel-export-v1 (version 2) and
 //! wlr-screencopy-unstable-v1 (version 3). Owner: svc-wayland-capture.
 //!
 //! **Backends** for a [`CaptureSource`] (the first that applies):
 //!
 //! | source | first | then |
 //! |---|---|---|
-//! | `Toplevel` with an ext handle | ext-image-copy-capture on `ext_foreign_toplevel_image_capture_source_manager_v1.create_source` | hyprland-toplevel-export `capture_toplevel_with_wlr_toplevel_handle` |
-//! | `Toplevel` without one | hyprland-toplevel-export by wlr handle | |
-//! | `HyprlandWindow(address)` | hyprland-toplevel-export `capture_toplevel(handle = address as u32)` | |
+//! | `Toplevel` with an ext handle | ext-image-copy-capture on `ext_foreign_toplevel_image_capture_source_manager_v1.create_source` | hyperwm-toplevel-export `capture_toplevel_with_wlr_toplevel_handle` |
+//! | `Toplevel` without one | hyperwm-toplevel-export by wlr handle | |
+//! | `HyperwmWindow(address)` | hyperwm-toplevel-export `capture_toplevel(handle = address as u32)` | |
 //! | `Output(wl_output)` | ext-image-copy-capture on `ext_output_image_capture_source_manager_v1.create_source` | wlr-screencopy `capture_output` |
 //!
 //! Nothing applies: [`Error::Unsupported`].
@@ -18,13 +18,13 @@
 //! (version 3 or later, bound by this crate), the compositor offers a
 //! dmabuf format for a device that is the Vulkan context's (ext: the
 //! session's `dmabuf_device` equals `DeviceInfo::render_node` or
-//! `primary_node`; hyprland-toplevel-export and wlr-screencopy name no
+//! `primary_node`; hyperwm-toplevel-export and wlr-screencopy name no
 //! device: the compositor's main device, which the `App`'s context already
 //! is), and the context can create that format and one of the offered
-//! modifiers with `SAMPLED` usage (`hypertk_vk::format::format_info`,
+//! modifiers with `SAMPLED` usage (`hyperwm_vulkan::format::format_info`,
 //! `Context::supports_dmabuf_image`). The image is created exportable
-//! (`ImageDesc { exportable: true, modifiers, usage: SAMPLED }`), exported
-//! once (`Image::export_dmabuf`, the fourcc replaced by the offered one),
+//! (`Image::new_exportable` with the offered fourcc, the modifiers and
+//! `SAMPLED` usage), exported once (`Image::export_dmabuf`),
 //! wrapped once into a `wl_buffer` (`zwp_linux_buffer_params_v1`), and given
 //! to the renderer with `Renderer::import_external_texture` (`foreign:
 //! true`, `opaque` for X formats). Otherwise `wl_shm` (a memfd pool, format
@@ -34,11 +34,11 @@
 //! At most three buffers per live capture, one while it is not live; buffers
 //! are reallocated when the compositor's constraints change (ext
 //! `buffer_size`/formats, `failed(buffer_constraints)`, a new size from
-//! hyprland-toplevel-export).
+//! hyperwm-toplevel-export).
 //!
 //! **Synchronisation** (dmabuf). At `ready` the dmabuf's fences are exported
-//! (`hypertk_vk::drm::dmabuf_sync::export_sync_file(fd, false)`; `ENOTTY`:
-//! none) and handed to `Renderer::external_content_changed` as the acquire
+//! (`hyperwm_vulkan::implicit_sync::export_sync_file(fd, DmabufAccess::Read)`;
+//! `ENOTTY`: none) and handed to `Renderer::external_content_changed` as the acquire
 //! fence, then the frame is published on the [`LiveTexture`]. The frame it
 //! replaces is retired: `Renderer::external_release_fence` gives the fence
 //! of the last submitted frame that sampled it; the buffer goes back to the
@@ -55,13 +55,24 @@
 //! `transform` sets [`BufferTransform`], `ready` publishes, `failed`
 //! (`unknown`: retried once; `buffer_constraints`: buffers reallocated, then
 //! retried; `stopped`: [`StopReason::SourceGone`]). Session `stopped`:
-//! [`StopReason::SourceGone`]. hyprland-toplevel-export: a new frame object
+//! [`StopReason::SourceGone`]. hyperwm-toplevel-export: a new frame object
 //! per frame (`overlay_cursor` from `paint_cursor`), `buffer`/
 //! `linux_dmabuf`/`buffer_done` give the constraints, `copy(buffer,
 //! ignore_damage = 1)`, `flags` `y_invert` = [`BufferTransform::Flipped180`],
 //! `ready` publishes, `failed` before any frame: [`StopReason::Refused`],
 //! later: retried once, then [`StopReason::SourceGone`] (the window closed).
-//! wlr-screencopy as hyprland-toplevel-export (`copy`, `flags`, `ready`,
+//! A `wl_display.sync` follows each `capture_toplevel`: a frame object that
+//! got no event before its `done` was never made, so it is forgotten
+//! without a request and the capture stops with [`StopReason::SourceGone`].
+//! HyperWM never needs this: for a handle it does not know (a window that
+//! closed, a kiosk window) it still creates the frame and answers `failed`
+//! (`crates/compositor/src/protocols/toplevel_export.rs`), which is the
+//! refusal above. The probe is a safety net against a compositor that
+//! makes no frame object, where any request on the id would be the fatal
+//! `invalid object` error that ends the whole connection; it costs one
+//! round trip per frame and is kept because the fake in
+//! `tests/capture_gpu.rs` and its gone-window test exercise it.
+//! wlr-screencopy as hyperwm-toplevel-export (`copy`, `flags`, `ready`,
 //! `failed`).
 //!
 //! **Demand.** A live capture requests frames continuously (the next when
@@ -89,22 +100,24 @@ use hypertk_core::geom::IRect;
 use hypertk_core::{EventLoop, Interest, Registration, Subscription};
 use hypertk_protocols::{
     GlobalList, ext_image_capture_source_v1 as ext_source, ext_image_copy_capture_v1 as ext_copy,
-    hyprland_toplevel_export_v1 as hypr, linux_dmabuf_v1, wayland,
+    hyperwm_toplevel_export_v1 as export, linux_dmabuf_v1, wayland,
     wlr_screencopy_unstable_v1 as wlr, xdg_output_unstable_v1 as xdg_output,
 };
 use hypertk_render::{Renderer, Texture, TextureFormat};
 use hypertk_scene::{LiveFrame, LiveTexture};
-use hypertk_vk::drm::{dmabuf_sync, sync_file};
-use hypertk_vk::format::{self, DRM_FORMAT_MOD_INVALID, DRM_FORMAT_MOD_LINEAR};
-use hypertk_vk::vk;
 use hypertk_wayland_client::{Connection, Proxy, Sp};
+use hyperwm_vulkan::format::format_info;
+use hyperwm_vulkan::implicit_sync::{self, DmabufAccess};
+use hyperwm_vulkan::sync::wait_sync_file;
+use hyperwm_vulkan::vk;
 
 #[doc(no_inline)]
 pub use hypertk_scene::BufferTransform;
 
 pub(crate) use backend::{Constraints, Event as BackendEvent, Failure, Session, Target};
 pub(crate) use buffers::{
-    Backing, CaptureBuffer, READABLE_SHM_FORMATS, shm_format, shm_is_opaque, to_rgba,
+    Backing, CaptureBuffer, DRM_FORMAT_MOD_INVALID, DRM_FORMAT_MOD_LINEAR, READABLE_SHM_FORMATS,
+    shm_format, shm_is_opaque, to_rgba,
 };
 
 use crate::error::Error;
@@ -115,9 +128,9 @@ use crate::toplevels::Toplevel;
 pub enum CaptureSource {
     /// A window of [`Toplevels`](crate::Toplevels).
     Toplevel(Toplevel),
-    /// A window by its Hyprland address (`hypertk-svc-hyprland`'s
-    /// `Address`, as `j/clients` reports it); hyprland-toplevel-export only.
-    HyprlandWindow(u64),
+    /// A window by its HyperWM address (`hypertk-svc-hyperwm`'s
+    /// `Address`, as `j/clients` reports it); hyperwm-toplevel-export only.
+    HyperwmWindow(u64),
     /// An output: a `wl_output` proxy of the caller's connection
     /// (`hypertk::Screen::wl_output`).
     Output(Proxy),
@@ -132,8 +145,8 @@ pub struct CaptureBackends {
     pub ext_output_source: u32,
     /// `ext_foreign_toplevel_image_capture_source_manager_v1`.
     pub ext_toplevel_source: u32,
-    /// `hyprland_toplevel_export_manager_v1`.
-    pub hyprland_toplevel_export: u32,
+    /// `hyperwm_toplevel_export_manager_v1`.
+    pub hyperwm_toplevel_export: u32,
     /// `zwlr_screencopy_manager_v1`.
     pub wlr_screencopy: u32,
     /// `zwp_linux_dmabuf_v1` (dmabuf buffers; else `wl_shm`).
@@ -145,8 +158,8 @@ pub struct CaptureBackends {
 pub enum CaptureBackend {
     /// ext-image-copy-capture-v1.
     ExtImageCopyCapture,
-    /// hyprland-toplevel-export-v1.
-    HyprlandToplevelExport,
+    /// hyperwm-toplevel-export-v1.
+    HyperwmToplevelExport,
     /// wlr-screencopy-unstable-v1.
     WlrScreencopy,
 }
@@ -223,7 +236,7 @@ struct Grave {
 /// The globals and the renderer shared by every capture of a connection.
 pub(crate) struct CaptureInner {
     pub(crate) renderer: Rc<RefCell<Renderer>>,
-    pub(crate) vulkan: hypertk_vk::Context,
+    pub(crate) vulkan: hyperwm_vulkan::Context,
     pub(crate) shm: Sp<wayland::CcWlShm>,
     pub(crate) dmabuf: Option<Sp<linux_dmabuf_v1::CcZwpLinuxDmabufV1>>,
     /// The compositor's dmabuf formats and modifiers (version 3 events).
@@ -232,7 +245,7 @@ pub(crate) struct CaptureInner {
     pub(crate) ext_output_source: Option<Sp<ext_source::CcExtOutputImageCaptureSourceManagerV1>>,
     pub(crate) ext_toplevel_source:
         Option<Sp<ext_source::CcExtForeignToplevelImageCaptureSourceManagerV1>>,
-    pub(crate) hyprland: Option<Sp<hypr::CcHyprlandToplevelExportManagerV1>>,
+    pub(crate) toplevel_export: Option<Sp<export::CcHyperwmToplevelExportManagerV1>>,
     pub(crate) screencopy: Option<Sp<wlr::CcZwlrScreencopyManagerV1>>,
     pub(crate) xdg_output_manager: Option<Sp<xdg_output::CcZxdgOutputManagerV1>>,
     pub(crate) xdg_outputs: RefCell<Vec<XdgOutput>>,
@@ -256,7 +269,7 @@ impl Drop for CaptureInner {
         if let Some(manager) = &self.ext_toplevel_source {
             manager.send_destroy();
         }
-        if let Some(manager) = &self.hyprland {
+        if let Some(manager) = &self.toplevel_export {
             manager.send_destroy();
         }
         if let Some(manager) = &self.screencopy {
@@ -283,21 +296,24 @@ impl CaptureInner {
                     return Ok(Target::ExtToplevel(handle));
                 }
                 if let Some(handle) = toplevel.wlr_handle()
-                    && self.hyprland.as_ref().is_some_and(|m| m.version() >= 2)
+                    && self
+                        .toplevel_export
+                        .as_ref()
+                        .is_some_and(|m| m.version() >= 2)
                 {
-                    return Ok(Target::HyprlandHandle(handle));
+                    return Ok(Target::ExportHandle(handle));
                 }
                 Err(Some(Error::Unsupported(
-                    "no capture protocol for windows (ext-image-copy-capture with an ext handle, or hyprland-toplevel-export version 2)"
+                    "no capture protocol for windows (ext-image-copy-capture with an ext handle, or hyperwm-toplevel-export version 2)"
                         .into(),
                 )))
             }
-            CaptureSource::HyprlandWindow(address) => {
-                if self.hyprland.is_some() {
-                    Ok(Target::HyprlandAddress(*address as u32))
+            CaptureSource::HyperwmWindow(address) => {
+                if self.toplevel_export.is_some() {
+                    Ok(Target::ExportAddress(*address as u32))
                 } else {
                     Err(Some(Error::Unsupported(
-                        "the compositor has no hyprland_toplevel_export_manager_v1".into(),
+                        "the compositor has no hyperwm_toplevel_export_manager_v1".into(),
                     )))
                 }
             }
@@ -347,15 +363,12 @@ impl CaptureInner {
         {
             return None;
         }
-        let extent = vk::Extent2D {
-            width: constraints.width,
-            height: constraints.height,
-        };
+        let (width, height) = (constraints.width, constraints.height);
         let compositor = self.dmabuf_modifiers.borrow();
         for (fourcc, offered) in &constraints.dmabuf {
-            let Some(format_info) = format::format_info(*fourcc) else {
+            if format_info(*fourcc).is_none() {
                 continue;
-            };
+            }
             let mut candidates: Vec<u64> = if offered.is_empty() {
                 compositor
                     .iter()
@@ -370,28 +383,29 @@ impl CaptureInner {
             }
             candidates.retain(|m| *m != DRM_FORMAT_MOD_INVALID);
             let usable: Vec<u64> = if extensions.drm_format_modifier {
-                let ours = self.vulkan.format_modifiers(
-                    format_info.vk_format,
-                    vk::FormatFeatureFlags2::SAMPLED_IMAGE,
-                );
+                let ours = self
+                    .vulkan
+                    .format_modifiers(*fourcc, vk::ImageUsageFlags::SAMPLED);
                 candidates
                     .into_iter()
                     .filter(|m| ours.iter().any(|o| o.modifier == *m))
                     .filter(|m| {
                         self.vulkan.supports_dmabuf_image(
-                            format_info.vk_format,
+                            *fourcc,
                             *m,
                             vk::ImageUsageFlags::SAMPLED,
-                            extent,
+                            width,
+                            height,
                         )
                     })
                     .collect()
             } else if candidates.contains(&DRM_FORMAT_MOD_LINEAR)
                 && self.vulkan.supports_dmabuf_image(
-                    format_info.vk_format,
+                    *fourcc,
                     DRM_FORMAT_MOD_LINEAR,
                     vk::ImageUsageFlags::SAMPLED,
-                    extent,
+                    width,
+                    height,
                 )
             {
                 vec![DRM_FORMAT_MOD_LINEAR]
@@ -432,7 +446,7 @@ impl CaptureInner {
             let mut done = Vec::new();
             let mut i = 0;
             while i < graves.len() {
-                if sync_file::wait(graves[i].fence.as_fd(), Some(Duration::ZERO)).unwrap_or(true) {
+                if wait_sync_file(graves[i].fence.as_fd(), Some(Duration::ZERO)).unwrap_or(true) {
                     done.push(graves.swap_remove(i));
                 } else {
                     i += 1;
@@ -469,12 +483,12 @@ impl Capture {
         conn: &Connection,
         globals: &GlobalList,
         renderer: Rc<RefCell<Renderer>>,
-        vulkan: &hypertk_vk::Context,
+        vulkan: &hyperwm_vulkan::Context,
     ) -> Result<Capture, Error> {
         let _ = conn;
         let shm = wayland::CcWlShm::new(globals.bind(&wayland::WL_SHM_INTERFACE, 1..=1)?);
         // Version 3 announces the formats and modifiers the compositor
-        // imports (`modifier` events), which hyprland-toplevel-export and
+        // imports (`modifier` events), which hyperwm-toplevel-export and
         // wlr-screencopy do not name.
         let dmabuf = globals
             .bind(&linux_dmabuf_v1::ZWP_LINUX_DMABUF_V1_INTERFACE, 3..=3)
@@ -515,10 +529,10 @@ impl Capture {
                 )
                 .ok()
                 .map(ext_source::CcExtForeignToplevelImageCaptureSourceManagerV1::new),
-            hyprland: globals
-                .bind(&hypr::HYPRLAND_TOPLEVEL_EXPORT_MANAGER_V1_INTERFACE, 1..=2)
+            toplevel_export: globals
+                .bind(&export::HYPERWM_TOPLEVEL_EXPORT_MANAGER_V1_INTERFACE, 1..=2)
                 .ok()
-                .map(hypr::CcHyprlandToplevelExportManagerV1::new),
+                .map(export::CcHyperwmToplevelExportManagerV1::new),
             screencopy: globals
                 .bind(&wlr::ZWLR_SCREENCOPY_MANAGER_V1_INTERFACE, 1..=3)
                 .ok()
@@ -542,7 +556,7 @@ impl Capture {
             ext_image_copy_capture: i.ext_copy.as_ref().map_or(0, |m| m.version()),
             ext_output_source: i.ext_output_source.as_ref().map_or(0, |m| m.version()),
             ext_toplevel_source: i.ext_toplevel_source.as_ref().map_or(0, |m| m.version()),
-            hyprland_toplevel_export: i.hyprland.as_ref().map_or(0, |m| m.version()),
+            hyperwm_toplevel_export: i.toplevel_export.as_ref().map_or(0, |m| m.version()),
             wlr_screencopy: i.screencopy.as_ref().map_or(0, |m| m.version()),
             linux_dmabuf: i.dmabuf.as_ref().map_or(0, |m| m.version()),
         }
@@ -804,7 +818,7 @@ fn demand_changed(live: &Rc<LiveInner>, count: usize) {
 fn reclaim(st: &mut LiveState) {
     for slot in &mut st.slots {
         if let SlotUse::Releasing { fence, .. } = &slot.use_
-            && sync_file::wait(fence.as_fd(), Some(Duration::ZERO)).unwrap_or(true)
+            && wait_sync_file(fence.as_fd(), Some(Duration::ZERO)).unwrap_or(true)
         {
             slot.use_ = SlotUse::Free;
         }
@@ -1175,9 +1189,9 @@ fn ready(live: &Rc<LiveInner>, transform: BufferTransform, actions: &mut Vec<Act
         let Backing::Dmabuf { texture, fd, .. } = &st.slots[index].buffer.backing else {
             unreachable!("checked above");
         };
-        let acquire = match dmabuf_sync::export_sync_file(fd.as_fd(), false) {
+        let acquire = match implicit_sync::export_sync_file(fd.as_fd(), DmabufAccess::Read) {
             Ok(fence) => Some(fence),
-            Err(e) if e.raw_os_error() == Some(rustix::io::Errno::NOTTY.raw_os_error()) => None,
+            Err(e) if implicit_sync::is_unsupported(&e) => None,
             Err(e) => {
                 log::debug!("exporting a captured dmabuf's fences failed: {e}");
                 None
@@ -1250,8 +1264,9 @@ fn retire(live: &Rc<LiveInner>, renderer: &mut Renderer, slot: &mut Slot) {
     match renderer.external_release_fence(texture) {
         Ok(Some(fence)) => {
             // The compositor's implicit sync waits for it too.
-            if let Err(e) = dmabuf_sync::import_sync_file(fd.as_fd(), fence.as_fd(), false)
-                && e.raw_os_error() != Some(rustix::io::Errno::NOTTY.raw_os_error())
+            if let Err(e) =
+                implicit_sync::import_sync_file(fd.as_fd(), fence.as_fd(), DmabufAccess::Read)
+                && !implicit_sync::is_unsupported(&e)
             {
                 log::debug!("importing a release fence into a dmabuf failed: {e}");
             }

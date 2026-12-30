@@ -69,7 +69,7 @@ use std::collections::VecDeque;
 use std::time::Duration;
 
 use ash::vk::native::{StdVideoDecodeAV1PictureInfo, StdVideoDecodeAV1ReferenceInfo};
-use hypertk_vk::{ash, vk};
+use hyperwm_vulkan::{ash, vk};
 
 use crate::bitstream::av1::{
     Av1Config, Frame, FrameHeader, FrameType, Parser, SequenceHeader, SequenceStd, metadata_hdr,
@@ -88,7 +88,7 @@ use refs::{DPB_SLOTS, REFS_PER_FRAME, RefFrame, RefSlots};
 fn is_fatal(error: &DecodeError) -> bool {
     matches!(
         error,
-        DecodeError::Vulkan(hypertk_vk::Error::Vulkan(vk::Result::ERROR_DEVICE_LOST))
+        DecodeError::Vulkan(hyperwm_vulkan::Error::Vk(vk::Result::ERROR_DEVICE_LOST))
             | DecodeError::NoVideoDecode
             | DecodeError::Unsupported(_)
             | DecodeError::Stalled
@@ -838,7 +838,7 @@ mod tests {
             }
         ));
         assert!(is_fatal(&DecodeError::Stalled));
-        assert!(!is_fatal(&DecodeError::Vulkan(hypertk_vk::Error::Vulkan(
+        assert!(!is_fatal(&DecodeError::Vulkan(hyperwm_vulkan::Error::Vk(
             vk::Result::ERROR_INITIALIZATION_FAILED
         ))));
     }

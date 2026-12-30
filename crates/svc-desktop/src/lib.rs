@@ -34,6 +34,7 @@ pub mod process;
 mod reap;
 pub mod subscription;
 pub mod terminals;
+pub mod watcher;
 
 pub use applications::{AppCatalog, Applications, ApplicationsChange, ApplicationsOptions};
 pub use desktop_entry::{DesktopAction, DesktopEntry, EntryKind, KeyFile, ParseError};
@@ -47,3 +48,4 @@ pub use mimeapps::{MimeApps, MimeAppsList};
 pub use process::{Output, Process, ProcessBuilder, ProcessExit, StdioMode};
 pub use subscription::Subscription;
 pub use terminals::{TerminalChoice, TerminalList};
+pub use watcher::ApplicationsWatcher;

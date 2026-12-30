@@ -91,6 +91,10 @@
 //! description, as mpvbackground falls back when the compositor refuses
 //! its PQ description.
 //!
+//! **Shared-image output** ([`Player::add_shared_output`]): a ring of
+//! images of the player's context (the compositor's device when embedded)
+//! that the embedded shell hands to the compositor; shared.rs.
+//!
 //! **Notices.** No source: [`Notice::NoVideo`] with the options' role; the
 //! probe's notices; a fatal decode error: [`Notice::Unsupported`] with the
 //! error's text. The player then shows nothing (the scene texture's frame
@@ -108,6 +112,7 @@ pub mod hdr;
 pub mod notice;
 pub mod peak;
 pub mod probe;
+pub mod shared;
 mod surface;
 mod texture;
 mod worker;
@@ -116,10 +121,12 @@ pub use clock::{PlaybackClock, StreamTime, frame_at};
 pub use convert::{ConvertParams, Converter};
 pub use hdr::{
     ColorSupport, DisplayColor, HdrMode, HdrSettings, OutputPath, ToneMapping, choose_path,
+    output_peak,
 };
 pub use notice::{Notice, Role};
 pub use peak::PeakState;
 pub use probe::{StreamInfo, probe, probe_with};
+pub use shared::{SharedColor, SharedFrame, SharedOutput};
 
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
@@ -128,11 +135,11 @@ use std::rc::{Rc, Weak};
 use std::time::{Duration, Instant};
 
 use hypertk_core::{EventLoop, Registration, Sender, Subscription, Timer};
+use hypertk_present::drm::fourcc;
 use hypertk_present::{PresentContext, PresentSurface, SurfaceOptions, SyncMode};
 use hypertk_protocols::{BindError, GlobalList, color_management_v1, wayland};
 use hypertk_render::Renderer;
 use hypertk_scene::{LiveFrame, LiveTexture};
-use hypertk_vk::format::fourcc;
 use hypertk_wayland_client::{Connection, Sp};
 
 use crate::decode::{DecodeCapabilities, DecodedFrame, VideoDevice};
@@ -163,7 +170,7 @@ pub struct VideoContext {
 }
 
 struct ContextInner {
-    vulkan: hypertk_vk::Context,
+    vulkan: hyperwm_vulkan::Context,
     renderer: Rc<RefCell<Renderer>>,
     event_loop: EventLoop,
     /// The video device, or the text of the error that creating it gave.
@@ -175,7 +182,7 @@ impl VideoContext {
     /// For the `App`'s context, renderer and loop (`App::vulkan`,
     /// `App::renderer`, `App::event_loop`). Creates nothing yet.
     pub fn new(
-        vulkan: &hypertk_vk::Context,
+        vulkan: &hyperwm_vulkan::Context,
         renderer: Rc<RefCell<Renderer>>,
         event_loop: &EventLoop,
     ) -> VideoContext {
@@ -191,7 +198,7 @@ impl VideoContext {
     }
 
     /// The Vulkan context.
-    pub fn vulkan(&self) -> &hypertk_vk::Context {
+    pub fn vulkan(&self) -> &hyperwm_vulkan::Context {
         &self.inner.vulkan
     }
 
@@ -325,6 +332,7 @@ struct State {
     converter: Option<Converter>,
     texture_out: TextureOutput,
     surfaces: Vec<Weak<SurfaceShared>>,
+    shared_outputs: Vec<Weak<shared::SharedCore>>,
     first_frame_sent: bool,
     loops_reported: u64,
     loop_converted: u64,
@@ -411,6 +419,7 @@ impl Player {
                     converter: None,
                     texture_out: TextureOutput::default(),
                     surfaces: Vec::new(),
+                    shared_outputs: Vec::new(),
                     first_frame_sent: false,
                     loops_reported: 0,
                     loop_converted: 0,
@@ -528,6 +537,7 @@ impl Player {
             for surface in st.surfaces.iter().filter_map(Weak::upgrade) {
                 surface.state.borrow_mut().shown = None;
             }
+            shared::invalidate(&st.shared_outputs);
         }
         self.inner.schedule_outputs();
         self.inner.flush();
@@ -542,6 +552,16 @@ impl Player {
     /// a `LiveDemand` on it.
     pub fn texture(&self) -> LiveTexture {
         self.inner.texture.clone()
+    }
+
+    /// A shared-image output on the player's context (the compositor's
+    /// device when embedded; docs/EMBEDDED.md section 5.4): HDR content as
+    /// PQ/BT.2020 when `hdr_target` is true, else tone mapped and encoded
+    /// with gamma 2.2 ([`SharedColor::Gamma22`]); SDR content as sRGB
+    /// ([`SharedColor::Srgb`]; shared.rs). [`Error::Unsupported`] without
+    /// the dmabuf and sync-file features on either device.
+    pub fn add_shared_output(&self, hdr_target: bool) -> Result<SharedOutput, Error> {
+        self.inner.add_shared_output(hdr_target)
     }
 
     /// A subsurface of `parent` that shows the video (module docs).
@@ -824,6 +844,7 @@ impl PlayerInner {
             surface.unmap();
             surface.arm(None);
         }
+        shared::clear(&st.shared_outputs);
         if let Some(converter) = st.converter.as_mut() {
             converter.reset_peak();
         }
@@ -921,6 +942,7 @@ impl PlayerInner {
             surface.unmap();
             surface.arm(None);
         }
+        shared::clear(&st.shared_outputs);
         st.notice = Some(notice.clone());
         self.emit(PlayerEvent::Notice(Some(notice)));
         self.set_status(st, PlayerState::Notice);
@@ -958,6 +980,7 @@ impl PlayerInner {
                 .iter()
                 .filter_map(Weak::upgrade)
                 .any(|surface| surface.is_active())
+            || shared::any_active(&st.shared_outputs)
     }
 
     fn demand_changed(self: &Rc<Self>) {
@@ -971,6 +994,7 @@ impl PlayerInner {
         {
             let mut st = self.state.borrow_mut();
             st.surfaces.retain(|w| w.strong_count() > 0);
+            st.shared_outputs.retain(|w| w.strong_count() > 0);
             let playing = matches!(
                 st.status,
                 PlayerState::Opening | PlayerState::Playing | PlayerState::Paused
@@ -1078,6 +1102,7 @@ impl PlayerInner {
             let refresh = surface.state.borrow().refresh;
             self.tick_surface(&surface, Instant::now() + refresh);
         }
+        self.tick_shared_outputs();
     }
 
     /// The index of the frame to show at `at` and the instant of the next
@@ -1261,6 +1286,7 @@ impl PlayerInner {
                 consider(surface.state.borrow().shown);
             }
         }
+        shared::each_shown(&st.shared_outputs, &mut consider);
         if !any {
             return;
         }
@@ -1282,6 +1308,7 @@ impl Drop for PlayerInner {
             for surface in &surfaces {
                 surface.retire_targets(converter);
             }
+            shared::detach(&st.shared_outputs, converter);
             st.texture_out.release(converter);
         }
         if self.texture.frame().is_some() {

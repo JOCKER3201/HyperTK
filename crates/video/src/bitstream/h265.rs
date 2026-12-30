@@ -15,7 +15,7 @@ use ash::vk::native::{
     StdVideoH265SequenceParameterSetVui, StdVideoH265ShortTermRefPicSet,
     StdVideoH265SubLayerHrdParameters, StdVideoH265VideoParameterSet,
 };
-use hypertk_vk::ash;
+use hyperwm_vulkan::ash;
 
 use crate::bitstream::h264::{sample_aspect_ratio, store};
 use crate::bitstream::reader::{BitReader, ceil_log2, invalid, plain_std, zeroed};

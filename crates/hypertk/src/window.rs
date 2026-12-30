@@ -34,6 +34,14 @@
 //! handlers and other code outside the frame pass; animation tickers run
 //! inside the pass, while the scene is lent to the item tree, and must not
 //! call it.
+//!
+//! **Embedded mode** (docs/EMBEDDED.md section 5.4): a window of an embedded
+//! app has no `wl_surface`. Mapping it makes it one scene element of the
+//! compositor (`crate::embedded`), which gives it its size and scale and an
+//! identity proxy for input events; draws go to the backend's frames instead
+//! of a presented surface; the input region, cursor and visibility reach
+//! the element. Toplevels do not exist there: mapping one fails with an
+//! `Unsupported` I/O error.
 
 use std::any::Any;
 use std::cell::{Cell, RefCell, RefMut};
@@ -42,6 +50,7 @@ use std::io;
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 
+use crate::gpu::vk as ash_vk;
 use hypertk_core::EventLoop;
 use hypertk_core::geom::{Color, IRect, Rect, Region, Size};
 use hypertk_input::{CursorShape, InputEvent, ViewConfiguration};
@@ -50,7 +59,6 @@ use hypertk_protocols::wayland::CcWlSurface;
 use hypertk_render::{RenderTarget, Renderer, SemaphoreSignal, SemaphoreWait};
 use hypertk_scene::Scene;
 use hypertk_text::FontDb;
-use hypertk_vk::vk as ash_vk;
 use hypertk_wayland_client::{Proxy, Sp};
 
 use crate::Error;
@@ -203,6 +211,8 @@ pub(crate) struct WindowCore {
     renderer: Option<Rc<RefCell<Renderer>>>,
     fonts: Rc<RefCell<FontDb>>,
     headless: bool,
+    /// A window of an embedded app (module documentation).
+    embedded: bool,
     role: RefCell<Option<Rc<dyn WindowRole>>>,
     present: RefCell<Option<PresentSurface>>,
     surface: RefCell<Option<Sp<CcWlSurface>>>,
@@ -297,8 +307,27 @@ struct CoreParts {
     renderer: Option<Rc<RefCell<Renderer>>>,
     fonts: Rc<RefCell<FontDb>>,
     headless: bool,
+    embedded: bool,
     buffer_count: usize,
     title: String,
+}
+
+/// One frame of an embedded window after its frame pass (unit embed-draw
+/// draws it; docs/EMBEDDED.md section 5.4).
+// The drawing fields are read by unit embed-draw's `draw_window`.
+#[allow(dead_code)]
+pub(crate) struct EmbeddedFrame {
+    /// Another frame is needed (animations, damage left).
+    pub(crate) animating: bool,
+    /// What changed, in logical pixels inside the window (everything after a
+    /// configure, a scale change or a failed draw).
+    pub(crate) damage: Region,
+    /// The logical size.
+    pub(crate) size: Size,
+    /// The scale (the output's).
+    pub(crate) scale: f64,
+    /// The clear colour behind the items.
+    pub(crate) clear: Color,
 }
 
 impl Window {
@@ -322,6 +351,7 @@ impl Window {
                 renderer: parts.renderer,
                 fonts: parts.fonts,
                 headless: parts.headless,
+                embedded: parts.embedded,
                 role: RefCell::new(None),
                 present: RefCell::new(None),
                 surface: RefCell::new(None),
@@ -367,13 +397,17 @@ impl Window {
     pub(crate) fn new_window(app: &App, kind: WindowKind, title: &str) -> Window {
         let app_inner = &app.inner;
         let buffer_count = SurfaceOptions::default().buffer_count.max(1) as usize;
+        let embedded = app.is_embedded();
         let window = Window::from_parts(CoreParts {
             kind,
             app: Rc::downgrade(app_inner),
             event_loop: app_inner.event_loop.clone(),
-            renderer: Some(app_inner.renderer.clone()),
+            // Embedded windows draw with the backend's renderer, which exists
+            // once the compositor shares its device.
+            renderer: (!embedded).then(|| app_inner.renderer.clone()),
             fonts: app_inner.fonts.clone(),
             headless: false,
+            embedded,
             buffer_count,
             title: title.to_owned(),
         });
@@ -569,6 +603,10 @@ impl Window {
     /// Sets the cursor shown over this window.
     pub fn set_cursor(&self, shape: CursorShape) {
         self.inner.state.borrow_mut().cursor = Some(shape);
+        if self.inner.embedded {
+            crate::embedded::cursor_changed(self, shape);
+            return;
+        }
         let Some(app) = self.inner.app.upgrade() else {
             return;
         };
@@ -737,6 +775,9 @@ impl Window {
     /// Creates the `wl_surface`, its presentation and the role objects
     /// (the first configure then arrives through the loop).
     pub(crate) fn map(&self) -> Result<(), Error> {
+        if self.inner.embedded {
+            return self.map_embedded();
+        }
         if self.is_closed() || self.inner.surface.borrow().is_some() {
             return Ok(());
         }
@@ -858,8 +899,14 @@ impl Window {
     }
 
     /// Destroys the role objects, the presentation and the surface; the
-    /// window may map again (unless closed).
+    /// window may map again (unless closed). The renderer frees the pooled
+    /// offscreen images the GPU is done with now, and the rest with the
+    /// idle trim.
     fn destroy_surface(&self) {
+        if self.inner.embedded {
+            self.unmap_embedded();
+            return;
+        }
         if self.inner.surface.borrow().is_none() {
             return;
         }
@@ -869,6 +916,14 @@ impl Window {
         let present = self.inner.present.borrow_mut().take();
         if let Some(present) = present {
             present.destroy();
+        }
+        if let Some(renderer) = &self.inner.renderer
+            && let Ok(mut renderer) = renderer.try_borrow_mut()
+        {
+            renderer.release_offscreen();
+        }
+        if let Some(app) = self.inner.app.upgrade() {
+            app.schedule_renderer_trim();
         }
         let surface = self.inner.surface.borrow_mut().take();
         self.inner.surface_proxy.borrow_mut().take();
@@ -945,6 +1000,10 @@ impl Window {
     /// Applies `input_region` to the current surface (with the next
     /// commit).
     fn apply_input_region(&self) {
+        if self.inner.embedded {
+            crate::embedded::window_changed(self);
+            return;
+        }
         let Some(app) = self.inner.app.upgrade() else {
             return;
         };
@@ -999,6 +1058,16 @@ impl Window {
     /// frame callback is pending (it will draw), or no buffer is free.
     pub(crate) fn schedule_draw(&self) {
         if self.inner.headless {
+            return;
+        }
+        if self.inner.embedded {
+            let ready = {
+                let state = self.inner.state.borrow();
+                !state.closed && state.configured && state.want_frame
+            };
+            if ready {
+                crate::embedded::window_needs_frame(self);
+            }
             return;
         }
         {
@@ -1232,6 +1301,10 @@ impl Window {
             self.inner.state.borrow_mut().full_damage = true;
             return;
         }
+        // Frees what this frame's pooled images hold once drawing stops.
+        if let Some(app) = self.inner.app.upgrade() {
+            app.schedule_renderer_trim();
+        }
 
         let more = animating || self.inner.scene.borrow().has_damage();
         if more {
@@ -1290,6 +1363,152 @@ impl Window {
     }
 }
 
+/// The embedded backend's side of a window (module documentation).
+impl Window {
+    /// Whether the window belongs to an embedded app.
+    pub(crate) fn is_embedded(&self) -> bool {
+        self.inner.embedded
+    }
+
+    /// Maps an embedded window: it becomes a scene element, which gives it
+    /// its size, scale and identity proxy (`crate::embedded::map_window`).
+    fn map_embedded(&self) -> Result<(), Error> {
+        if self.inner.kind == WindowKind::Toplevel {
+            return Err(Error::Io(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "toplevel windows are not available inside the compositor",
+            )));
+        }
+        if self.is_closed() || self.inner.surface_proxy.borrow().is_some() {
+            return Ok(());
+        }
+        let proxy = crate::embedded::map_window(self)?;
+        *self.inner.surface_proxy.borrow_mut() = Some(proxy);
+        let mut state = self.inner.state.borrow_mut();
+        state.full_damage = true;
+        state.damage_ring.clear();
+        state.pending_damage = Region::new();
+        state.timing = None;
+        Ok(())
+    }
+
+    /// Removes an embedded window's element (it may map again unless
+    /// closed).
+    fn unmap_embedded(&self) {
+        if self.inner.surface_proxy.borrow_mut().take().is_none() {
+            return;
+        }
+        crate::embedded::unmap_window(self);
+        let mut state = self.inner.state.borrow_mut();
+        state.configured = false;
+        state.want_frame = false;
+    }
+
+    /// The backend placed the window: its scale and logical size (a
+    /// configure without a protocol).
+    pub(crate) fn embedded_configure(&self, size: Size, scale: f64) {
+        if self.inner.tracked.scale.get_untracked() != scale {
+            self.inner.state.borrow_mut().full_damage = true;
+            self.inner.tracked.scale.set(scale);
+        }
+        let unchanged = {
+            let state = self.inner.state.borrow();
+            state.configured && self.inner.tracked.size.get_untracked() == size
+        };
+        if unchanged {
+            return;
+        }
+        self.configured(size);
+    }
+
+    /// Runs one frame pass of an embedded window at `time` (the frame's
+    /// predicted presentation): `on_frame` handlers, the item tree, the
+    /// accessibility sync; returns what to draw, `None` when the window is
+    /// closed or not placed.
+    pub(crate) fn embedded_frame(
+        &self,
+        time: Duration,
+        last_presented: Option<hypertk_present::Presented>,
+        renderer: Option<&RefCell<Renderer>>,
+    ) -> Option<EmbeddedFrame> {
+        {
+            let mut state = self.inner.state.borrow_mut();
+            if state.closed || !state.configured {
+                return None;
+            }
+            state.timing = Some(FrameTiming {
+                callback_time: time,
+                last_presented,
+                target_time: time,
+            });
+        }
+        // The output's refresh paces the window's clock, as the client
+        // backend's frame callbacks do.
+        if let Some(refresh) = last_presented.and_then(|p| p.refresh) {
+            self.inner.clock.set_frame_interval(refresh);
+        }
+        let (_, animating) = self.frame_pass(renderer)?;
+        let size = self.inner.tracked.size.get_untracked();
+        let bounds = Rect::from_size(size);
+        let mut damage = std::mem::take(&mut self.inner.state.borrow_mut().pending_damage);
+        damage.add_region(&self.inner.scene.borrow_mut().take_damage());
+        let full = std::mem::replace(&mut self.inner.state.borrow_mut().full_damage, false);
+        if full {
+            damage = Region::from_rect(bounds);
+        }
+        damage.intersect(bounds);
+        let more = animating || self.inner.scene.borrow().has_damage();
+        {
+            let mut state = self.inner.state.borrow_mut();
+            state.needs_commit = false;
+            state.want_frame = state.want_frame || more;
+        }
+        Some(EmbeddedFrame {
+            animating: more,
+            damage,
+            size,
+            scale: self.inner.tracked.scale.get_untracked(),
+            clear: self.inner.color.get_untracked(),
+        })
+    }
+
+    /// Lends the scene and the fonts to the embedded draw (unit embed-draw).
+    #[allow(dead_code)]
+    pub(crate) fn with_scene<R>(&self, f: impl FnOnce(&Scene, &FontDb) -> R) -> R {
+        let scene = self.inner.scene.borrow();
+        let fonts = self.inner.fonts.borrow();
+        f(&scene, &fonts)
+    }
+
+    /// The next embedded frame repaints everything (a draw failed, the image
+    /// was lost).
+    pub(crate) fn damage_all(&self) {
+        self.inner.state.borrow_mut().full_damage = true;
+        self.request_frame();
+    }
+
+    /// The cursor shape the window asked for.
+    pub(crate) fn cursor(&self) -> Option<CursorShape> {
+        self.inner.state.borrow().cursor
+    }
+
+    /// The window's identity proxy while mapped (embedded: the element's;
+    /// client: the `wl_surface`'s).
+    pub(crate) fn surface_identity(&self) -> Option<Proxy> {
+        self.inner.surface_proxy.borrow().clone()
+    }
+
+    /// The input region (untracked).
+    pub(crate) fn input_region_untracked(&self) -> Option<Vec<Rect>> {
+        self.inner.input_region.get_untracked()
+    }
+
+    /// Whether `Window::visible` is true (untracked).
+    pub(crate) fn visible_untracked(&self) -> bool {
+        self.inner.visible.get_untracked()
+    }
+}
+
 /// Headless windows for the unit tests of groups A, B and D (group C
 /// implements them; see `docs/api/hypertk.md`, "Test harness"), and for
 /// `crate::testing` (feature `testing`).
@@ -1312,6 +1531,7 @@ impl Window {
             renderer: None,
             fonts,
             headless: true,
+            embedded: false,
             buffer_count: 1,
             title: "headless".into(),
         });

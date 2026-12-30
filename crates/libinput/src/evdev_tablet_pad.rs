@@ -3,9 +3,9 @@
 //   src/evdev-tablet-pad.c
 // See LICENSES/libinput-MIT.txt.
 //
-// PORT: libwacom is not ported (rule 13): `WacomDevice` is gone and `pad_init_buttons_from_libwacom`
-// PORT: always reports "no device", so buttons come from the kernel numbering and the LED groups from
-// PORT: the fallback group (see evdev_tablet_pad_leds.rs).
+// PORT: libwacom is read by the `libwacom` module (its data files, no C library): the button order, the
+// PORT: left-handed setting and the mode groups (see evdev_tablet_pad_leds.rs). Without an entry the buttons come
+// PORT: from the kernel numbering and the LED groups from the fallback group.
 // PORT: `struct pad_dispatch` is `PadDispatch` (`Sp`); its plain data is in `state: Mut<PadState>` and the
 // PORT: dispatch interface (`pad_interface`) is the public methods `process`, `suspend` and `destroy`,
 // PORT: which the evdev-fallback unit's `EvdevDispatch` trait delegates to at integration.
@@ -33,6 +33,7 @@ use crate::libinput::{
     tablet_pad_notify_key, tablet_pad_notify_ring, tablet_pad_notify_strip,
 };
 use crate::libinput_private::{KEY_CNT, Libinput, LibinputTabletPadModeGroup, PadButton};
+use crate::libwacom::WacomDevice;
 use crate::timer::libinput_now;
 use crate::util_bits::{bit, bit_is_set, clear_bit, set_bit};
 use crate::util_input_event::{InputAbsinfo, absinfo_normalize_value, absinfo_range};
@@ -741,8 +742,6 @@ pub fn pad_change_to_left_handed(device: &EvdevDevice) {
     device.dev_set_left_handed_enabled(device.dev_left_handed_want_enabled());
 }
 
-// `pad_init_buttons_from_libwacom` is PORT: not ported (libwacom); it reported failure without a database.
-
 fn pad_init_buttons_from_kernel(pad: &PadDispatch, device: &EvdevDevice) {
     let mut map = 0;
     let mut st = pad.state.borrow_mut();
@@ -794,18 +793,55 @@ fn pad_init_keys(pad: &PadDispatch, device: &EvdevDevice) {
     }
 }
 
-fn pad_init_buttons(pad: &PadDispatch, device: &EvdevDevice) {
+/// `pad_init_buttons_from_libwacom`: the buttons in the order of the libwacom entry. Returns false without one.
+fn pad_init_buttons_from_libwacom(pad: &PadDispatch, wacom: Option<&WacomDevice>) -> bool {
+    let Some(tablet) = wacom else {
+        return false;
+    };
+
+    let mut map = 0;
+    let mut st = pad.state.borrow_mut();
+    for i in 0..tablet.num_buttons() {
+        let code = tablet.button_evdev_code(i);
+        if code == 0 {
+            continue;
+        }
+
+        // PORT: upstream indexes `button_map` with the code unchecked; a code beyond KEY_MAX is not a button here.
+        if let Some(entry) = st.button_map.get_mut(code as usize) {
+            entry.set_button_map(map);
+        }
+        map += 1;
+    }
+
+    st.nbuttons = map;
+    true
+}
+
+fn pad_init_buttons(pad: &PadDispatch, device: &EvdevDevice, wacom: Option<&WacomDevice>) {
     for i in 0..KEY_CNT {
         pad.state.borrow_mut().button_map[i] = KeyOrButtonMap::unmapped();
     }
 
-    pad_init_buttons_from_kernel(pad, device);
+    if !pad_init_buttons_from_libwacom(pad, wacom) {
+        pad_init_buttons_from_kernel(pad, device);
+    }
 
     pad_init_keys(pad, device);
 }
 
+fn pad_init_left_handed(device: &EvdevDevice, wacom: Option<&WacomDevice>) {
+    // Without a libwacom entry the pad is assumed to be reversible.
+    let has_left_handed = wacom.is_none_or(|dev| dev.is_reversible());
+
+    if has_left_handed {
+        device.dev_init_left_handed(pad_change_to_left_handed);
+    }
+}
+
 fn pad_init(pad: &PadDispatch, device: &EvdevDevice) -> i32 {
     let li = pad_libinput_context(device);
+    let wacom = crate::libwacom::evdev_device_wacom_logged(device).map(|(_, dev)| dev);
 
     {
         let mut st = pad.state.borrow_mut();
@@ -824,11 +860,10 @@ fn pad_init(pad: &PadDispatch, device: &EvdevDevice) -> i32 {
 
     ratelimit_init(&mut pad.group_not_found.borrow_mut(), usec_from_hours(1), 3);
 
-    pad_init_buttons(pad, device);
-    // PORT: libwacom `is_reversible` is true without libwacom, so the callback is always installed
-    device.dev_init_left_handed(pad_change_to_left_handed);
+    pad_init_buttons(pad, device, wacom.as_deref());
+    pad_init_left_handed(device, wacom.as_deref());
 
-    let rc = pad_init_leds(pad, device);
+    let rc = pad_init_leds(pad, device, wacom.as_deref());
 
     // at most 5 "Multiple EV_ABS events" log messages per hour
     ratelimit_init(

@@ -9,7 +9,7 @@
 // eventfd in the event loop; a held buffer stays busy while later frames'
 // acquire points signal) and implicit sync (dma-buf sync file import,
 // wl_buffer.release, the acquire wait on reuse). Runs only when
-// HYPERTK_TEST_REAL_GPU=1 (never several GPU tests at once); skips with a
+// HYPERTK_TEST_REAL_GPU=1 or HYPERWM_TEST_REAL_GPU=1 (never several GPU tests at once); skips with a
 // message when the device or the kernel lacks what a case needs.
 // `harness = false`.
 
@@ -22,11 +22,11 @@ use std::time::{Duration, Instant};
 
 use common::{BufferInfo, Config, DmabufConfig, Event, TestServer};
 use hypertk_core::EventLoop;
+use hypertk_present::drm::{DRM_FORMAT_MOD_LINEAR, RenderNode, fourcc};
 use hypertk_present::{PresentContext, PresentSurface, SurfaceOptions, SyncMode};
 use hypertk_protocols::GlobalList;
-use hypertk_vk::format::{DRM_FORMAT_MOD_LINEAR, fourcc};
-use hypertk_vk::{Context, ContextOptions, DrmDevice, DrmNode, vk};
 use hypertk_wayland_client::Connection;
+use hyperwm_vulkan::{Context, ContextOptions, DrmNode, testing, vk};
 
 /// The variable that enables this test.
 const ENABLE: &str = "HYPERTK_TEST_REAL_GPU";
@@ -105,7 +105,7 @@ fn explicit_sync(gpu: &Gpu) {
         println!("  skipped: explicit sync (no SYNC_FD semaphores)");
         return;
     }
-    match DrmDevice::open_path(&gpu.node_path) {
+    match RenderNode::open_path(&gpu.node_path) {
         Ok(d) if d.supports_syncobj_timeline() => {}
         _ => {
             println!("  skipped: explicit sync (no syncobj timelines on the render node)");
@@ -227,7 +227,7 @@ fn explicit_sync(gpu: &Gpu) {
 /// implies point 2).
 fn explicit_sync_held_buffers(gpu: &Gpu) {
     if !gpu.vulkan.extensions().semaphore_sync_fd
-        || !DrmDevice::open_path(&gpu.node_path).is_ok_and(|d| d.supports_syncobj_timeline())
+        || !RenderNode::open_path(&gpu.node_path).is_ok_and(|d| d.supports_syncobj_timeline())
     {
         println!("  skipped: explicit sync held buffers");
         return;
@@ -344,7 +344,7 @@ fn implicit_sync(gpu: &Gpu) {
 }
 
 fn main() {
-    if std::env::var_os(ENABLE).is_none_or(|v| v != "1") {
+    if std::env::var_os(ENABLE).is_none_or(|v| v != "1") && !testing::real_gpu_allowed() {
         println!("dmabuf: skipped (set {ENABLE}=1 to run it on the real GPU)");
         return;
     }
@@ -380,18 +380,11 @@ fn main() {
     let usage = vk::ImageUsageFlags::COLOR_ATTACHMENT
         | vk::ImageUsageFlags::TRANSFER_DST
         | vk::ImageUsageFlags::TRANSFER_SRC;
-    let extent = vk::Extent2D {
-        width: 128,
-        height: 64,
-    };
     let modifiers: Vec<u64> = vulkan
-        .format_modifiers(
-            vk::Format::B8G8R8A8_UNORM,
-            vk::FormatFeatureFlags2::COLOR_ATTACHMENT,
-        )
+        .format_modifiers(fourcc::ARGB8888, usage)
         .into_iter()
         .map(|m| m.modifier)
-        .filter(|&m| vulkan.supports_dmabuf_image(vk::Format::B8G8R8A8_UNORM, m, usage, extent))
+        .filter(|&m| vulkan.supports_dmabuf_image(fourcc::ARGB8888, m, usage, 128, 64))
         .collect();
     if modifiers.is_empty() {
         println!("dmabuf: skipped (no exportable B8G8R8A8 modifier)");
@@ -415,12 +408,7 @@ fn main() {
         }),
         ("implicit_sync", &|| implicit_sync(&gpu)),
     ];
-    for (name, case) in cases {
-        eprintln!("test {name} ...");
-        case();
-        eprintln!("test {name} ... ok");
-    }
+    testing::run_cases(cases);
     gpu.vulkan.wait_idle().unwrap();
     done.store(true, std::sync::atomic::Ordering::SeqCst);
-    println!("dmabuf: {} cases passed", cases.len());
 }

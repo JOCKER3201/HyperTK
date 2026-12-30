@@ -2,7 +2,6 @@
 resolver = "3"
 members = [
     "crates/core",
-    "crates/vk",
     "crates/shaders",
     "crates/scene",
     "crates/render",
@@ -17,11 +16,13 @@ members = [
     "crates/gvariant",
     "crates/gvdb",
     "crates/dconf",
+    "crates/luaconf",
+    "crates/luaedit",
     "crates/anim",
     "crates/image",
     "crates/color",
     "crates/a11y",
-    "crates/svc-hyprland",
+    "crates/svc-hyperwm",
     "crates/svc-desktop",
     "crates/dbus",
     "crates/svc-wayland",
@@ -34,6 +35,8 @@ members = [
     "crates/gestures",
     "crates/video",
     "crates/svc-pam",
+    "crates/svc-embed",
+    "crates/fake-host",
     "crates/hypertk",
     "crates/demo",
     "xtask",
@@ -49,7 +52,6 @@ rust-version = "1.99"
 # HyperTK
 hypertk = { path = "crates/hypertk" }
 hypertk-core = { path = "crates/core" }
-hypertk-vk = { path = "crates/vk" }
 hypertk-shaders = { path = "crates/shaders" }
 hypertk-scene = { path = "crates/scene" }
 hypertk-render = { path = "crates/render" }
@@ -58,30 +60,29 @@ hypertk-present = { path = "crates/present" }
 hypertk-input = { path = "crates/input" }
 # The input stack, moved from HyperWM on 2026-12-26 (BSD-3-Clause, LICENSES/BSD-3-Clause-HyperWM.txt).
 hypertk-evdev = { path = "crates/evdev" }
-hypertk-libinput = { path = "crates/libinput" }
 hypertk-uevent = { path = "crates/uevent" }
 hypertk-wayland-client = { path = "crates/wayland-client" }
 hypertk-protocols = { path = "crates/protocols" }
 hypertk-gvariant = { path = "crates/gvariant" }
 hypertk-gvdb = { path = "crates/gvdb" }
 hypertk-dconf = { path = "crates/dconf" }
+# The desktop's layered Lua settings files and their lossless editor.
+hypertk-luaconf = { path = "crates/luaconf" }
+hypertk-luaedit = { path = "crates/luaedit" }
 hypertk-anim = { path = "crates/anim" }
 hypertk-image = { path = "crates/image" }
 hypertk-color = { path = "crates/color" }
 hypertk-a11y = { path = "crates/a11y" }
-hypertk-svc-hyprland = { path = "crates/svc-hyprland" }
+hypertk-svc-hyperwm = { path = "crates/svc-hyperwm" }
 hypertk-svc-desktop = { path = "crates/svc-desktop" }
 hypertk-dbus = { path = "crates/dbus" }
 hypertk-svc-wayland = { path = "crates/svc-wayland" }
 hypertk-svc-system = { path = "crates/svc-system" }
 hypertk-svc-hardware = { path = "crates/svc-hardware" }
-hypertk-svc-network = { path = "crates/svc-network" }
-hypertk-svc-bluetooth = { path = "crates/svc-bluetooth" }
-hypertk-svc-polkit = { path = "crates/svc-polkit" }
-hypertk-pipewire = { path = "crates/pipewire" }
 hypertk-gestures = { path = "crates/gestures" }
-hypertk-video = { path = "crates/video" }
-hypertk-svc-pam = { path = "crates/svc-pam" }
+# The embedded backend's in-process compositor services and its test host (docs/EMBEDDED.md).
+hypertk-svc-embed = { path = "crates/svc-embed" }
+hypertk-fake-host = { path = "crates/fake-host" }
 
 # HyperWM's foundations, from the sibling repository
 hyperwm-utils = { path = "../hyperwm/crates/utils" }
@@ -89,6 +90,10 @@ hyperwm-wayland-server = { path = "../hyperwm/crates/wayland-server" }
 hyperwm-scanner = { path = "../hyperwm/crates/scanner" }
 # HyperWM's port of libxkbcommon 1.13.2 (keymaps, state, keysyms, compose).
 hyperwm-xkb = { path = "../hyperwm/crates/xkb" }
+# The Vulkan core HyperTK shares with the compositor (docs/EMBEDDED.md section 3).
+hyperwm-vulkan = { path = "../hyperwm/crates/vulkan" }
+# The interface of the embedded backend (contract 1.5; types and traits only; docs/EMBEDDED.md section 2).
+hyperwm-embed = { path = "../hyperwm/crates/embed" }
 
 # Third party: permissive only, checked by `cargo xtask license-check`
 # The accessibility tree over AT-SPI; accesskit_unix on async-io, like zbus here.
@@ -107,6 +112,10 @@ harfrust = "0.12"
 image-webp = "0.2"
 libc = "0.2"
 log = "0.4"
+# Lua 5.5.1 for hypertk-luaconf (mlua and lua-src are MIT): the same release and features as
+# HyperWM's hyperwm-lua. Never `send` or `async`: Cargo unifies features in a workspace that
+# links both, and HyperWM's Lua values are not Send.
+mlua = { version = "=0.12.3", features = ["lua55", "vendored"] }
 # naga 30.0.1's GLSL frontend does not build without wgsl-in (a cfg bug upstream).
 naga = { version = "30", features = ["glsl-in", "wgsl-in", "spv-out"] }
 png = "0.18"

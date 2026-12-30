@@ -1,5 +1,5 @@
 //! HyperTK, no upstream counterpart: workspace tasks (license gate, glibc
-//! check, test rig).
+//! check, mlua feature check, test rig).
 //!
 //! The public interface is fixed in docs/API.md, section 16. hyper-shell-rust's xtask depends on this library
 //! by path and calls [`cli::run`] with its own workspace root, so both
@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 pub mod cli;
 pub mod glibc;
 pub mod license;
+pub mod lua_features;
 pub mod rig;
 
 /// The version the tool reports.

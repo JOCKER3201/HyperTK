@@ -10,13 +10,17 @@
 
 use hypertk_present::TransferFunction;
 use hypertk_video::player::hdr::{
-    self, DEFAULT_CONTENT_PEAK, HLG_DISPLAY_PEAK, PASSTHROUGH_MIN_LUMINANCE, SDR_REFERENCE_WHITE,
-    curves,
+    self, DEFAULT_CONTENT_PEAK, DEFAULT_TARGET_PEAK, HLG_DISPLAY_PEAK, PASSTHROUGH_MIN_LUMINANCE,
+    SDR_REFERENCE_WHITE, curves,
 };
 use hypertk_video::player::{
     ColorSupport, DisplayColor, HdrMode, HdrSettings, OutputPath, ToneMapping, choose_path,
+    output_peak,
 };
-use hypertk_video::{ColorInfo, ColorPrimaries, MatrixCoefficients, TransferCharacteristics};
+use hypertk_video::{
+    ColorInfo, ColorPrimaries, ContentLightLevel, HdrMetadata, MasteringDisplay,
+    MatrixCoefficients, TransferCharacteristics,
+};
 
 /// SMPTE ST 2084, written out here from the standard.
 fn pq_to_nits(e: f64) -> f64 {
@@ -317,6 +321,143 @@ fn passthrough_description_follows_the_luminance_rule() {
     let sdr = hdr::sdr_description();
     assert_eq!(sdr.transfer, TransferFunction::Srgb);
     assert!(!sdr.bt2020);
+}
+
+#[test]
+fn a_zero_peak_follows_the_display() {
+    let follow = HdrSettings {
+        peak_nits: 0,
+        ..HdrSettings::default()
+    };
+    // While the display's peak is unknown: mpvbackground's default.
+    assert_eq!(DEFAULT_TARGET_PEAK, 1000.0);
+    assert_eq!(hdr::target_peak(&follow), DEFAULT_TARGET_PEAK);
+    assert_eq!(hdr::passthrough_description(&follow).max_luminance, 1000.0);
+    assert_eq!(follow.for_display(None), follow);
+    // The display's peak, rounded and within 100..=10000.
+    assert_eq!(follow.for_display(Some(603.4)).peak_nits, 603);
+    assert_eq!(hdr::target_peak(&follow.for_display(Some(603.4))), 603.0);
+    assert_eq!(follow.for_display(Some(40.0)).peak_nits, 100);
+    assert_eq!(follow.for_display(Some(20_000.0)).peak_nits, 10_000);
+    // A broken peak is no peak.
+    for broken in [0.0, -5.0, f64::NAN, f64::INFINITY] {
+        assert_eq!(follow.for_display(Some(broken)), follow, "{broken}");
+    }
+    // An explicit target wins over the display.
+    let explicit = HdrSettings {
+        peak_nits: 800,
+        ..HdrSettings::default()
+    };
+    assert_eq!(explicit.for_display(Some(1500.0)), explicit);
+    assert_eq!(hdr::target_peak(&explicit.for_display(Some(1500.0))), 800.0);
+}
+
+fn content_light(max_cll: u16, max_fall: u16) -> HdrMetadata {
+    HdrMetadata {
+        mastering: None,
+        content_light: Some(ContentLightLevel { max_cll, max_fall }),
+    }
+}
+
+fn mastered(max_luminance: f64) -> HdrMetadata {
+    HdrMetadata {
+        mastering: Some(MasteringDisplay {
+            primaries: [(0.708, 0.292), (0.170, 0.797), (0.131, 0.046)],
+            white_point: (0.3127, 0.3290),
+            max_luminance,
+            min_luminance: 0.0001,
+        }),
+        content_light: None,
+    }
+}
+
+#[test]
+fn the_frame_peak_is_the_content_peak_within_the_target() {
+    let pq = color(TransferCharacteristics::Pq);
+    let settings = |peak_nits, peak_detection| HdrSettings {
+        peak_nits,
+        peak_detection,
+        ..HdrSettings::default()
+    };
+    let passthrough = OutputPath::Passthrough;
+    // Content within the target is shown as mastered: its own peak.
+    assert_eq!(
+        output_peak(
+            passthrough,
+            &pq,
+            &content_light(600, 200),
+            &settings(1000, true)
+        ),
+        600.0
+    );
+    assert_eq!(
+        output_peak(passthrough, &pq, &mastered(1000.0), &settings(1500, false)),
+        1000.0
+    );
+    // Brighter content is compressed to the target: the frames peak there.
+    assert_eq!(
+        output_peak(
+            passthrough,
+            &pq,
+            &content_light(4000, 400),
+            &settings(1000, true)
+        ),
+        1000.0
+    );
+    assert_eq!(
+        output_peak(
+            passthrough,
+            &pq,
+            &mastered(4000.0),
+            &settings(0, false).for_display(Some(800.0))
+        ),
+        800.0
+    );
+    // MaxCLL before the mastering maximum, as the curve's source peak takes it.
+    let both = HdrMetadata {
+        content_light: Some(ContentLightLevel {
+            max_cll: 700,
+            max_fall: 100,
+        }),
+        ..mastered(4000.0)
+    };
+    assert_eq!(
+        output_peak(passthrough, &pq, &both, &settings(1000, false)),
+        700.0
+    );
+    // Without metadata: the assumed content peak without peak detection,
+    // the target with it (the measured peak never exceeds what the target
+    // compresses to).
+    let none = HdrMetadata::default();
+    assert_eq!(
+        output_peak(passthrough, &pq, &none, &settings(4000, false)),
+        DEFAULT_CONTENT_PEAK
+    );
+    assert_eq!(
+        output_peak(passthrough, &pq, &none, &settings(600, false)),
+        600.0
+    );
+    assert_eq!(
+        output_peak(passthrough, &pq, &none, &settings(4000, true)),
+        4000.0
+    );
+    // HLG is rendered for a 1000 cd/m² display.
+    let hlg = color(TransferCharacteristics::Hlg);
+    assert_eq!(
+        output_peak(passthrough, &hlg, &none, &settings(4000, true)),
+        HLG_DISPLAY_PEAK
+    );
+    assert_eq!(
+        output_peak(passthrough, &hlg, &none, &settings(600, true)),
+        600.0
+    );
+    // Tone-mapped and SDR frames peak at SDR white.
+    for path in [OutputPath::ToneMapped, OutputPath::Sdr] {
+        assert_eq!(
+            output_peak(path, &pq, &content_light(4000, 400), &settings(1000, true)),
+            SDR_REFERENCE_WHITE
+        );
+    }
 }
 
 fn color(transfer: TransferCharacteristics) -> ColorInfo {

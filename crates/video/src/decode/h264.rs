@@ -75,7 +75,7 @@ use ash::vk::native::{
     StdVideoDecodeH264PictureInfo, StdVideoDecodeH264PictureInfoFlags,
     StdVideoDecodeH264ReferenceInfo, StdVideoDecodeH264ReferenceInfoFlags,
 };
-use hypertk_vk::{ash, vk};
+use hyperwm_vulkan::{ash, vk};
 
 use crate::bitstream::h264::{
     AvcConfig, Mmco, NAL_IDR, NAL_SEI, NAL_SLICE, ParameterSets, Pps, PpsStd, SeiMessage,
@@ -109,13 +109,13 @@ struct Pending {
 }
 
 fn device_lost() -> DecodeError {
-    DecodeError::Vulkan(hypertk_vk::Error::Vulkan(vk::Result::ERROR_DEVICE_LOST))
+    DecodeError::Vulkan(hyperwm_vulkan::Error::Vk(vk::Result::ERROR_DEVICE_LOST))
 }
 
 fn is_device_lost(error: &DecodeError) -> bool {
     matches!(
         error,
-        DecodeError::Vulkan(hypertk_vk::Error::Vulkan(vk::Result::ERROR_DEVICE_LOST))
+        DecodeError::Vulkan(hyperwm_vulkan::Error::Vk(vk::Result::ERROR_DEVICE_LOST))
     )
 }
 
@@ -981,7 +981,7 @@ mod tests {
 
     #[test]
     fn only_device_loss_and_unsupported_streams_are_fatal() {
-        let vulkan = |result| DecodeError::Vulkan(hypertk_vk::Error::Vulkan(result));
+        let vulkan = |result| DecodeError::Vulkan(hyperwm_vulkan::Error::Vk(result));
         assert!(is_fatal(&device_lost()));
         assert!(is_fatal(&DecodeError::Unsupported("x".into())));
         assert!(is_fatal(&DecodeError::Stalled));

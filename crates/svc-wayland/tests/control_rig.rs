@@ -1,7 +1,7 @@
 // HyperTK integration test, no upstream counterpart.
 //
 // The control services against a real compositor, in the test rig (labwc
-// headless with Hyprland nested in it, a private bus and runtime directory;
+// headless with HyperWM nested in it, a private bus and runtime directory;
 // `cargo xtask rig run --instance svc-wayland-control -- cargo test -p
 // hypertk-svc-wayland --test control_rig -- --ignored --test-threads=1`):
 //
@@ -13,7 +13,7 @@
 //   (Ctrl+V typed by `hypertk-keyboard`), a selection set by the toolkit
 //   (Ctrl+C in a `TextInput`) and by `wl-copy` appears in the service, and a
 //   selection set by one `DataControl` is read by a second connection's;
-// - gamma and CTM: accepted or refused as the nested Hyprland answers.
+// - gamma and CTM: accepted or refused as the nested HyperWM answers.
 //
 // Programs: `hypertk-pointer` (`$HYPERTK_POINTER`) and `hypertk-keyboard`
 // (`$HYPERTK_KEYBOARD`), else next to the test binary's target directory
@@ -117,7 +117,7 @@ fn rig_command(program: impl Into<OsString>) -> Command {
         "HOME",
         "XDG_RUNTIME_DIR",
         "WAYLAND_DISPLAY",
-        "HYPRLAND_INSTANCE_SIGNATURE",
+        "HYPERWM_INSTANCE_SIGNATURE",
     ] {
         if let Some(value) = std::env::var_os(key) {
             command.env(key, value);
@@ -198,7 +198,7 @@ fn visible_window(app: &App, namespace: &str) -> LayerWindow {
             && frames.get() > 0),
         "the layer window was never mapped and drawn"
     );
-    // Hyprland decides at the time of `create_inhibitor` whether the surface
+    // HyperWM decides at the time of `create_inhibitor` whether the surface
     // is visible and does not look again when its fade-in ends, so an
     // inhibitor made right after the first frame can find the layer's alpha
     // still at 0 and not count. The shell's Keep awake window has been up
@@ -217,10 +217,7 @@ fn idle_fires_without_input_and_resumes_at_pointer_motion() {
     let notifier =
         IdleNotifier::new(&app.connection(), &app.globals(), &wl_seat(&app)).expect("notifier");
     println!("ext_idle_notifier_v1 version {}", notifier.version());
-    assert!(
-        notifier.supports_input_idle(),
-        "Hyprland 0.57.2 offers version 2"
-    );
+    assert!(notifier.supports_input_idle(), "HyperWM offers version 2");
 
     // Input first, so that the watches start from a known state.
     pointer(&app, &screen, &["move", "10", "10"]);
@@ -657,7 +654,7 @@ fn ctm_matrices_are_accepted_without_a_protocol_error() {
     app.connection()
         .roundtrip()
         .expect("roundtrip after the reset");
-    println!("ctm: set, commit and reset were accepted by the nested Hyprland");
+    println!("ctm: set, commit and reset were accepted by the nested HyperWM");
     // Dropping the manager resets every output.
     drop(ctm);
     app.connection()

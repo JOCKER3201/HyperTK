@@ -41,14 +41,16 @@ use hypertk_protocols::{
     BindError, color_management_v1, commit_timing_v1, fifo_v1, fractional_scale_v1,
     linux_dmabuf_v1, linux_drm_syncobj_v1, presentation_time, viewporter, wayland,
 };
-use hypertk_vk::drm::{dmabuf_sync, sync_file};
-use hypertk_vk::format::{self, DRM_FORMAT_MOD_LINEAR, fourcc};
-use hypertk_vk::{
-    BinarySemaphore, CommandPool, Context, DrmDevice, Fence, Image, ImageDesc, Syncobj, vk,
-};
 use hyperwm_utils::memory::Sp;
+use hyperwm_vulkan::format::format_info;
+use hyperwm_vulkan::implicit_sync::{self, DmabufAccess};
+use hyperwm_vulkan::sync::wait_sync_file;
+use hyperwm_vulkan::{
+    BinarySemaphore, CommandPool, Context, DrmSyncobjTimeline, Fence, Image, ImageDesc, vk,
+};
 
 use crate::context::{ContextInner, PresentContext, listen_feedback};
+use crate::drm::{self, DRM_FORMAT_MOD_LINEAR, RenderNode, fourcc};
 use crate::feedback::{FeedbackBuilder, choose_format, sets_of_modifiers_are_the_same};
 use crate::shm::ShmMemory;
 use crate::{
@@ -72,7 +74,7 @@ const IMAGE_USAGE: vk::ImageUsageFlags = vk::ImageUsageFlags::from_raw(
 /// Explicit sync objects of a surface.
 struct Explicit {
     /// The render node the images' timelines live on.
-    device: DrmDevice,
+    device: RenderNode,
     surface_object: Sp<linux_drm_syncobj_v1::CcWpLinuxDrmSyncobjSurfaceV1>,
     eventfd: OwnedFd,
 }
@@ -80,7 +82,7 @@ struct Explicit {
 /// The explicit sync timeline of one image (Mesa's `wsi_wl_image`
 /// `explicit_sync` syncobjs, merged into one timeline per image).
 struct ImageTimeline {
-    syncobj: Syncobj,
+    syncobj: DrmSyncobjTimeline,
     object: Sp<linux_drm_syncobj_v1::CcWpLinuxDrmSyncobjTimelineV1>,
     /// The last point used (acquire points are odd, release points even).
     last_point: u64,
@@ -94,7 +96,7 @@ impl ImageTimeline {
             .syncobj_manager
             .as_ref()
             .expect("explicit sync without wp_linux_drm_syncobj_manager_v1");
-        let syncobj = Syncobj::create(&explicit.device)?;
+        let syncobj = DrmSyncobjTimeline::create(explicit.device.fd())?;
         let fd = syncobj.export()?;
         let object = linux_drm_syncobj_v1::CcWpLinuxDrmSyncobjTimelineV1::new(
             manager
@@ -274,7 +276,7 @@ fn setup_explicit(
         return None;
     }
     let node = vulkan.info().render_node.or_else(|| ctx.main_device())?;
-    let device = match DrmDevice::open(node) {
+    let device = match RenderNode::open(node) {
         Ok(d) => d,
         Err(e) => {
             log::info!("explicit sync unavailable: cannot open the render node: {e}");
@@ -282,7 +284,7 @@ fn setup_explicit(
         }
     };
     if !device.supports_syncobj_timeline() {
-        log::info!("explicit sync unavailable: no syncobj timelines on {node:?}");
+        log::info!("explicit sync unavailable: no syncobj timelines on {node}");
         return None;
     }
     let surface_object =
@@ -326,11 +328,11 @@ impl CpuWait {
         unsafe {
             device
                 .begin_command_buffer(cmd, &begin)
-                .map_err(hypertk_vk::Error::from)?;
+                .map_err(hyperwm_vulkan::Error::from)?;
             device.cmd_pipeline_barrier2(cmd, &dependency);
             device
                 .end_command_buffer(cmd)
-                .map_err(hypertk_vk::Error::from)?;
+                .map_err(hyperwm_vulkan::Error::from)?;
         }
         Ok(CpuWait {
             fence,
@@ -643,7 +645,8 @@ impl PresentSurface {
             if let Some(explicit) = state.explicit.as_ref().filter(|_| explicit_mode) {
                 for b in state.buffers.iter().filter(|b| !b.acquired.get()) {
                     if let Some(timeline) = b.timeline.as_ref() {
-                        timeline.syncobj.signal_eventfd(
+                        drm::signal_eventfd(
+                            &timeline.syncobj,
                             b.release_point,
                             explicit.eventfd.as_fd(),
                             false,
@@ -673,7 +676,7 @@ impl PresentSurface {
             && let (Backing::Dmabuf { fd }, Some(semaphore)) =
                 (&buffer.backing, &buffer.acquire_wait)
         {
-            match dmabuf_sync::export_sync_file(fd.as_fd(), true) {
+            match implicit_sync::export_sync_file(fd.as_fd(), DmabufAccess::Write) {
                 Ok(sync) => match semaphore.import_sync_file(sync) {
                     Ok(()) => acquire_wait = Some(semaphore.raw),
                     Err(e) => log::warn!("cannot import the dmabuf's fences: {e}"),
@@ -749,7 +752,7 @@ impl PresentSurface {
             .copied()
             .find(|&f| {
                 matches!(f, fourcc::ARGB8888 | fourcc::XRGB8888)
-                    && (shm_formats.is_empty() || shm_formats.contains(&format::shm_format(f)))
+                    && (shm_formats.is_empty() || shm_formats.contains(&drm::shm_format(f)))
             })
             .unwrap_or(fourcc::ARGB8888);
         drop(shm_formats);
@@ -770,16 +773,12 @@ impl PresentSurface {
 
     /// The modifiers the device can render and export `fourcc` with.
     fn device_modifiers(vulkan: &Context, fourcc: u32, size: (u32, u32)) -> Vec<u64> {
-        let Some(info) = format::format_info(fourcc) else {
+        if format_info(fourcc).is_none() {
             return Vec::new();
-        };
-        let extent = vk::Extent2D {
-            width: size.0,
-            height: size.1,
-        };
+        }
         let candidates: Vec<u64> = if vulkan.extensions().drm_format_modifier {
             vulkan
-                .format_modifiers(info.vk_format, vk::FormatFeatureFlags2::COLOR_ATTACHMENT)
+                .format_modifiers(fourcc, IMAGE_USAGE)
                 .iter()
                 .map(|m| m.modifier)
                 .collect()
@@ -788,7 +787,7 @@ impl PresentSurface {
         };
         candidates
             .into_iter()
-            .filter(|&m| vulkan.supports_dmabuf_image(info.vk_format, m, IMAGE_USAGE, extent))
+            .filter(|&m| vulkan.supports_dmabuf_image(fourcc, m, IMAGE_USAGE, size.0, size.1))
             .collect()
     }
 
@@ -806,7 +805,7 @@ impl PresentSurface {
         let (fourcc, modifiers) = choose_format(feedback, &shared.options.formats, |f| {
             Self::device_modifiers(&shared.vulkan, f, size)
         })?;
-        let vk_format = format::format_info(fourcc)?.vk_format;
+        let vk_format = format_info(fourcc)?.vk;
         let compositor_modifiers = feedback.modifiers_for(fourcc).unwrap_or_default();
         Some(Allocation {
             fourcc,
@@ -828,18 +827,13 @@ impl PresentSurface {
             .dmabuf
             .as_ref()
             .expect("dmabuf mode without zwp_linux_dmabuf_v1");
-        let image = Image::new(
+        let image = Image::new_exportable(
             &shared.vulkan,
-            &ImageDesc {
-                width: allocation.size.0,
-                height: allocation.size.1,
-                format: allocation.vk_format,
-                usage: IMAGE_USAGE,
-                modifiers: allocation.modifiers.clone(),
-                exportable: true,
-                host_visible: false,
-                mip_levels: 1,
-            },
+            allocation.size.0,
+            allocation.size.1,
+            allocation.fourcc,
+            &allocation.modifiers,
+            IMAGE_USAGE,
         )?;
         let dmabuf = image.export_dmabuf()?;
         let modifier = dmabuf.modifier;
@@ -912,14 +906,9 @@ impl PresentSurface {
         let image = Image::new(
             &shared.vulkan,
             &ImageDesc {
-                width,
-                height,
-                format: allocation.vk_format,
-                usage: IMAGE_USAGE,
-                modifiers: Vec::new(),
-                exportable: false,
+                tiling: vk::ImageTiling::LINEAR,
                 host_visible: true,
-                mip_levels: 1,
+                ..ImageDesc::new(width, height, allocation.vk_format, IMAGE_USAGE)
             },
         )?;
         let stride = width as usize * 4;
@@ -935,7 +924,7 @@ impl PresentSurface {
                 width as i32,
                 height as i32,
                 stride as i32,
-                wayland::WlShmFormat(format::shm_format(allocation.fourcc)),
+                wayland::WlShmFormat(drm::shm_format(allocation.fourcc)),
             )
             .ok_or_else(|| std::io::Error::from_raw_os_error(libc::EPIPE))?,
         );
@@ -978,8 +967,10 @@ impl PresentSurface {
         let Some(Backing::Dmabuf { fd }) = state.buffers.first().map(|b| &b.backing) else {
             return;
         };
-        let works = dmabuf_sync::export_sync_file(fd.as_fd(), true)
-            .and_then(|sync| dmabuf_sync::import_sync_file(fd.as_fd(), sync.as_fd(), true))
+        let works = implicit_sync::export_sync_file(fd.as_fd(), DmabufAccess::Write)
+            .and_then(|sync| {
+                implicit_sync::import_sync_file(fd.as_fd(), sync.as_fd(), DmabufAccess::Write)
+            })
             .is_ok();
         if !works {
             log::info!("dma-buf sync file import/export unavailable: waiting on fences");
@@ -1044,10 +1035,14 @@ impl PresentSurface {
                 };
                 // wsi_signal_dma_buf_from_semaphore
                 if let Some(sync) = buffer.render_done.try_export_sync_file()?
-                    && let Err(e) = dmabuf_sync::import_sync_file(fd.as_fd(), sync.as_fd(), true)
+                    && let Err(e) = implicit_sync::import_sync_file(
+                        fd.as_fd(),
+                        sync.as_fd(),
+                        DmabufAccess::Write,
+                    )
                 {
                     log::warn!("cannot attach the render fence to the dmabuf ({e}): waiting");
-                    sync_file::wait(sync.as_fd(), Some(RENDER_TIMEOUT))?;
+                    wait_sync_file(sync.as_fd(), Some(RENDER_TIMEOUT))?;
                     state.sync_mode = SyncMode::FenceWait;
                 }
             }

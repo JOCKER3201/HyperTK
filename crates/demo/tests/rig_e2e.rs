@@ -1,7 +1,7 @@
 // HyperTK integration test, no upstream counterpart.
 //
 // The demo end to end in the nested test rig: a private labwc (headless)
-// with Hyprland nested in it, two headless outputs (1280×720 at scale 1,
+// with HyperWM nested in it, two headless outputs (1280×720 at scale 1,
 // 1920×1080 at scale 1.5). On each output the demo's card is shown,
 // screenshotted with grim and checked at known pixels: outside the rounded
 // corner, the border, the gradient, the button, the indicator, the shader
@@ -292,11 +292,11 @@ fn screenshot(rig: &Rig, outputs: &[RigOutput], index: usize, dir: &Path, tag: &
 /// Starts the rig, shows the demo on both outputs and checks the
 /// screenshots' pixels; drives the pointer over the button and clicks it.
 ///
-/// Needs labwc, Hyprland 0.57 (Lua configuration), hyprctl, grim and
+/// Needs labwc, HyperWM (Lua configuration), hyperctl, grim and
 /// dbus-daemon, and a Vulkan device. Run it with:
 ///
 /// ```text
-/// HYPERTK_RIG_HYPRLAND=/path/to/Hyprland \
+/// HYPERTK_RIG_HYPERWM=/path/to/hyperwm \
 ///   cargo test --offline -p hypertk-demo --test rig_e2e -- --ignored
 /// ```
 ///
@@ -308,7 +308,7 @@ fn screenshot(rig: &Rig, outputs: &[RigOutput], index: usize, dir: &Path, tag: &
 /// memory while it initialises; the demo then fails before its first
 /// frame, and this test reports the demo's log.
 #[test]
-#[ignore = "needs the rig (labwc, Hyprland, grim): HYPERTK_RIG_HYPRLAND=<Hyprland> cargo test -p hypertk-demo --test rig_e2e -- --ignored"]
+#[ignore = "needs the rig (labwc, HyperWM, grim): HYPERTK_RIG_HYPERWM=<hyperwm> cargo test -p hypertk-demo --test rig_e2e -- --ignored"]
 fn demo_in_the_rig() {
     let workspace = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("rig-e2e");
@@ -412,11 +412,11 @@ fn demo_in_the_rig() {
 /// rig, on one output). Run it with:
 ///
 /// ```text
-/// HYPERTK_RIG_HYPRLAND=/path/to/Hyprland \
+/// HYPERTK_RIG_HYPERWM=/path/to/hyperwm \
 ///   cargo test --offline -p hypertk-demo --test rig_e2e -- --ignored
 /// ```
 #[test]
-#[ignore = "needs the rig (labwc, Hyprland, grim): HYPERTK_RIG_HYPRLAND=<Hyprland> cargo test -p hypertk-demo --test rig_e2e -- --ignored"]
+#[ignore = "needs the rig (labwc, HyperWM, grim): HYPERTK_RIG_HYPERWM=<hyperwm> cargo test -p hypertk-demo --test rig_e2e -- --ignored"]
 fn demo_quits_after_its_seconds() {
     let workspace = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let mut options = RigOptions::new(&workspace);

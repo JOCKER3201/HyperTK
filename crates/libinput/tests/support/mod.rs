@@ -26,6 +26,7 @@ pub mod asserts;
 pub mod config;
 pub mod device_def;
 pub mod devices;
+pub mod libwacom_data;
 pub mod litest;
 pub mod logcapture;
 #[macro_use]
@@ -39,6 +40,8 @@ pub use checks::*;
 pub use config::*;
 #[allow(unused_imports)]
 pub use device_def::*;
+#[allow(unused_imports)]
+pub use libwacom_data::*;
 #[allow(unused_imports)]
 pub use litest::*;
 #[allow(unused_imports)]

@@ -9,7 +9,7 @@
 // PORT: methods take the device; the dispatch stores an `Rc<dyn ConfigTap>` in `device.base.config.tap`.
 // PORT: `void *user_data` is `Option<Rc<dyn Any>>`; `struct list` members are `Vec`s.
 // PORT: the newtypes `pressure_offset_t`, `pad_button_t`, `button_code_t`, `keycode_t` are tuple structs.
-// PORT: libwacom is not ported (rule: optional C dependency); `libinput_libwacom_ref/unref` are gone.
+// PORT: libwacom is read by the `libwacom` module (data files only); `libinput_libwacom_ref/unref` are `libinput_libwacom_db`.
 
 use crate::evdev::EvdevDevice;
 use crate::evdev_frame::EvdevFrame;
@@ -209,6 +209,11 @@ pub struct Libinput {
     pub dispatch_time: Mut<Usec>,
     pub quirks_initialized: Mut<bool>,
     pub quirks: Mut<Option<Rc<QuirksContext>>>,
+    /// `libinput->libwacom.db`: loaded when first needed and kept for the life of the context; `None` while there is
+    /// no libwacom data (a lookup that finds none is not remembered).
+    pub libwacom: Mut<Option<Rc<crate::libwacom::WacomDatabase>>>,
+    /// The data directories of libwacom for this context, `None` for the default ones.
+    pub libwacom_dirs: Mut<Option<Vec<std::path::PathBuf>>>,
     pub plugin_system: LibinputPluginSystem,
     /// `static uint8_t take_time_snapshot` of `libinput_dispatch`.
     pub take_time_snapshot: Mut<u8>,

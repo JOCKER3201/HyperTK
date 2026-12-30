@@ -13,8 +13,8 @@ use std::time::{Duration, Instant};
 use hypertk_core::Timer;
 use hypertk_present::{ImageDescription, PresentSurface};
 use hypertk_protocols::wayland;
-use hypertk_vk::{BinarySemaphore, Image, TimelineSemaphore, vk};
 use hypertk_wayland_client::Sp;
+use hyperwm_vulkan::{BinarySemaphore, Image, TimelineSemaphore, vk};
 
 use crate::decode::VideoDevice;
 use crate::error::Error;
@@ -76,7 +76,7 @@ struct MainSync {
 }
 
 impl MainSync {
-    fn new(vulkan: &hypertk_vk::Context) -> Result<MainSync, Error> {
+    fn new(vulkan: &hyperwm_vulkan::Context) -> Result<MainSync, Error> {
         Ok(MainSync {
             timeline: TimelineSemaphore::new(vulkan, 0)?,
             value: 0,
@@ -98,7 +98,7 @@ impl MainSync {
         }
     }
 
-    fn semaphore(&mut self, vulkan: &hypertk_vk::Context) -> Result<BinarySemaphore, Error> {
+    fn semaphore(&mut self, vulkan: &hyperwm_vulkan::Context) -> Result<BinarySemaphore, Error> {
         self.collect();
         match self.free.pop() {
             Some(semaphore) => Ok(semaphore),
@@ -111,7 +111,7 @@ impl MainSync {
     /// submission finished.
     fn submit(
         &mut self,
-        vulkan: &hypertk_vk::Context,
+        vulkan: &hyperwm_vulkan::Context,
         wait: Option<vk::Semaphore>,
         signal: Option<vk::Semaphore>,
         used: Vec<BinarySemaphore>,
@@ -184,7 +184,7 @@ pub(crate) struct SurfaceShared {
     pub checks: Rc<DescriptionChecks>,
     /// This output's subscription to them.
     pub check_subscription: Cell<u64>,
-    pub vulkan: hypertk_vk::Context,
+    pub vulkan: hyperwm_vulkan::Context,
     pub device: VideoDevice,
     pub state: RefCell<SurfaceState>,
     pub timer: RefCell<Option<Timer>>,

@@ -64,7 +64,7 @@ in `lib.rs`, the only change it makes there).
 
 Kernel interface constants are restated with their names and the header
 they come from (the uapi headers carry the Linux-syscall-note: these are the
-user-space interface, as hypertk-vk restates `drm.h`).
+user-space interface, as `hypertk_present::drm` restates `drm.h`).
 
 ## 3. Semantics beyond the doc comments
 

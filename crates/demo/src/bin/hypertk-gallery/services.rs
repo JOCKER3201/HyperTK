@@ -690,7 +690,7 @@ fn battery_section(
 
 /// Idle inhibition on this window and an idle watch honouring inhibitors.
 ///
-/// Hyprland decides at `create_inhibitor` whether the surface is visible and
+/// HyperWM decides at `create_inhibitor` whether the surface is visible and
 /// does not look again when the layer's fade-in ends, so with
 /// `inhibit_idle` the inhibitor is made [`INHIBIT_DELAY_MS`] after the
 /// window's first drawn frame, and the watch starts after it (the

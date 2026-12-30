@@ -25,7 +25,7 @@
 //! into a binary semaphore (`BinarySemaphore::import_sync_file`, temporary)
 //! that the next submitted frame sampling the texture waits for at
 //! `FRAGMENT_SHADER`; a newer call before that frame replaces the pending
-//! fence (the older one is merged with `sync_file::merge` so nothing is
+//! fence (the older one is merged with `merge_sync_files` so nothing is
 //! lost). The scene must be damaged where the texture shows (the element
 //! changes its node or calls `Scene::damage_node`).
 //!
@@ -47,11 +47,11 @@
 use std::os::fd::{AsFd, OwnedFd};
 use std::rc::Rc;
 
-use hypertk_vk::drm::sync_file;
-use hypertk_vk::{Image, vk};
+use hyperwm_vulkan::sync::{merge_sync_files, wait_sync_file};
+use hyperwm_vulkan::{Image, vk};
 
 use crate::gpu::Gpu;
-use crate::textures::TextureEntry;
+use crate::textures::{TextureEntry, TextureImage};
 use crate::{Error, Renderer, Texture};
 
 /// How an external texture is synchronised and sampled.
@@ -107,10 +107,10 @@ impl ExternalState {
         // depend on it).
         let merged = match self.release.take() {
             Some(old)
-                if !sync_file::wait(old.as_fd(), Some(std::time::Duration::ZERO))
+                if !wait_sync_file(old.as_fd(), Some(std::time::Duration::ZERO))
                     .unwrap_or(true) =>
             {
-                sync_file::merge(old.as_fd(), fence.as_fd())
+                merge_sync_files(old.as_fd(), fence.as_fd())
                     .map(Rc::new)
                     .unwrap_or_else(|_| fence.clone())
             }
@@ -146,7 +146,7 @@ fn opaque_view(gpu: &Gpu, image: &Image) -> Result<vk::ImageView, Error> {
         .subresource_range(vk::ImageSubresourceRange {
             aspect_mask: vk::ImageAspectFlags::COLOR,
             base_mip_level: 0,
-            level_count: image.mip_levels,
+            level_count: 1,
             base_array_layer: 0,
             layer_count: 1,
         });
@@ -182,6 +182,7 @@ impl Renderer {
         };
         let (width, height) = (image.extent.width, image.extent.height);
         let coverage = image.format == vk::Format::R8_UNORM;
+        let image = TextureImage::from_image(image);
         let mip_levels = image.mip_levels;
         let id = self.registry.insert(TextureEntry {
             image,
@@ -228,13 +229,13 @@ impl Renderer {
             return Ok(());
         };
         state.pending_acquire = Some(match state.pending_acquire.take() {
-            Some(older) => match sync_file::merge(older.as_fd(), acquire.as_fd()) {
+            Some(older) => match merge_sync_files(older.as_fd(), acquire.as_fd()) {
                 Ok(merged) => merged,
                 Err(e) => {
                     // Waiting for the newer fence alone could sample
                     // unfinished content of the older write: wait here.
                     log::warn!("merging acquire fences failed ({e}); waiting for the older one");
-                    let _ = sync_file::wait(older.as_fd(), None);
+                    let _ = wait_sync_file(older.as_fd(), None);
                     acquire
                 }
             },
@@ -256,7 +257,7 @@ impl Renderer {
             return Ok(Some(
                 release
                     .try_clone()
-                    .map_err(|e| Error::Vulkan(hypertk_vk::Error::Io(e)))?,
+                    .map_err(|e| Error::Vulkan(hyperwm_vulkan::Error::Io(e)))?,
             ));
         }
         if state.sampled && !self.gpu.ctx.extensions().semaphore_sync_fd {

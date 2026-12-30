@@ -1,0 +1,38 @@
+# A few styli of the Wacom data, as the fixtures of the libwacom tests need them.
+[0x56a:0x823]
+Name=Grip Pen
+Group=intuos5
+Type=General
+Buttons=1
+Axes=Pressure;
+PairedStylusIds=0x56a:0x82b;
+
+[0x56a:0x82b]
+Name=Grip Pen Eraser
+Group=intuos5
+Type=General
+EraserType=Invert
+Buttons=1
+Axes=Pressure;
+
+[0x56a:0x4802]
+Name=Classic Pen
+Group=intuos5
+Type=Classic
+Buttons=2
+Axes=Tilt;Pressure;Distance;
+
+[0x0:0xfffff]
+Name=General Pen
+Group=generic
+Type=General
+IsGenericStylus=true
+Buttons=2
+Axes=Tilt;Pressure;Distance;
+
+[0x56a:0x99]
+Name=General Looking Pen
+Group=intuos5
+Type=General
+IsGenericStylus=true
+Buttons=2

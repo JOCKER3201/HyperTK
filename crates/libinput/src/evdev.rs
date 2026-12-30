@@ -10,7 +10,7 @@
 // PORT: `abs.absinfo_x/absinfo_y` are copies taken when upstream takes the pointers; `abs.has_absinfo` replaces the NULL checks.
 // PORT: the `libinput_device_config_*` structs embedded upstream are unit structs implementing the config traits.
 // PORT: the evdev_log_* macros take Rust format strings.
-// PORT: libwacom is not ported (optional C dependency).
+// PORT: libwacom is read by the `libwacom` module (its data files, no C library).
 
 use crate::evdev_frame::*;
 use crate::libinput::*;

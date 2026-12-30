@@ -24,6 +24,7 @@
 //! | [`scroller`] | [`OverScroller`], [`Scroller`]: Android's spline fling | written from the description and published constants of Android's `OverScroller` and `Scroller` (not local) |
 //! | [`resistance`] | Launcher3's resistance curves | `AnimatorControllerWithResistance.java`, `TaskViewDismissTouchController.kt` (translated) |
 //! | [`animatable`] | [`Animatable`]: values the toolkit can animate | HyperTK |
+//! | [`tween`] | [`Tween`]: a value-to-value motion stepped by explicit time, for programs without the toolkit | HyperTK |
 //!
 //! Velocity tracking is not here: it is `hypertk_input::velocity`.
 
@@ -40,6 +41,7 @@ pub mod resistance;
 pub mod scroller;
 pub mod spring;
 pub mod systemui;
+pub mod tween;
 
 pub use animatable::Animatable;
 pub use animator::{Animator, AnimatorFrame, AnimatorState, RepeatCount, RepeatMode};
@@ -51,3 +53,4 @@ pub use path::{PathError, PathInterpolator, PathSegment};
 pub use scroller::{OverScroller, Scroller};
 pub use spring::{SpringAnimation, SpringForce, SpringFrame, SpringState};
 pub use systemui::SystemUi;
+pub use tween::Tween;

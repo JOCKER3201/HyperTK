@@ -195,7 +195,7 @@ fn a_deleted_file_ends_its_watch_with_ignored() {
 
 /// Regression: `is_active` stayed true after the kernel dropped the watch
 /// (`IN_IGNORED`), so services that re-arm dead watches by asking it (the
-/// applications scan, the Hyprland instance directory) could not rely on it.
+/// applications scan, the HyperWM instance directory) could not rely on it.
 #[test]
 fn a_watch_the_kernel_dropped_is_no_longer_active() {
     let dir = scratch("inactive");

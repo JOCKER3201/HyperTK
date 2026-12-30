@@ -28,7 +28,7 @@ Threading: data types (`DesktopEntry`, `KeyFile`, `ExecLine`, `AppCatalog`,
 `ProcessBuilder`, `Output`, `Disk`, `DefaultAppsScan`) are `Send + Sync`;
 `Applications`, `Process`, `FileWatch`, `Subscription` are `!Send`.
 
-## 2. The subscription pattern (shared with `hypertk-svc-hyprland`)
+## 2. The subscription pattern (shared with `hypertk-svc-hyperwm`)
 
 Services expose plain getters plus `subscribe(&self, callback: impl
 FnMut(&Change) + 'static) -> Subscription`. `Subscription` (the same code in
@@ -115,7 +115,7 @@ into properties in a later batch.
 
 - `mimeapps_files` and `MimeApps::default_for`/`associations` as their doc
   comments say (desktop names lowercased in file names, e.g.
-  `hyprland-mimeapps.list`; MIME types compared lowercased; ids compared
+  `hyperde-mimeapps.list`; MIME types compared lowercased; ids compared
   first exactly, then case-insensitively, as hyper-shell-logic's
   `dock::default_apps::resolve` does). This must give the same answers as
   hyper-shell-logic's `dock::default_apps` for the same files (that port is

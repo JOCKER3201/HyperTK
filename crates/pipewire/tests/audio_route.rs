@@ -397,6 +397,66 @@ fn a_card_node_is_controlled_through_its_route() {
 }
 
 #[test]
+fn a_card_volume_change_seen_on_the_node_reads_the_routes_again() {
+    let mut rig = rig();
+    let (sink, device) = (rig.daemon.bound[&10], rig.daemon.bound[&20]);
+    let playback = route_pod(3, 1, 1, props_pod(&[0.125, 0.125], false, &[3, 4]));
+    rig.daemon
+        .event(device, 1, param_event(param::ROUTE, 0, &playback));
+    rig.wait("the route", |_, audio| {
+        audio
+            .node(10)
+            .and_then(|node| node.volume)
+            .is_some_and(|volume| matches!(volume.control, VolumeControl::Route { .. }))
+    });
+    let reads_before = rig.daemon.calls_to(device).len();
+
+    // A card's volume set by another client (the volume keys run wpctl):
+    // PipeWire's alsa-acp-device puts it into the node's Props at once and
+    // only counts the change on its `Route` param, announcing no new routes.
+    // The model asks the card for its routes again.
+    rig.changes.borrow_mut().clear();
+    let node_props = props_pod(&[0.421_875, 0.421_875], false, &[3, 4]);
+    rig.daemon
+        .event(sink, 1, param_event(param::PROPS, 0, &node_props));
+    rig.wait("the routes asked for again", |daemon, _| {
+        daemon.calls_to(device).len() > reads_before
+    });
+    let calls = rig.daemon.calls_to(device);
+    let read = calls.last().expect("a call");
+    assert_eq!(read.opcode, 2, "enum_params");
+    let mut args = PodParser::new(&read.body).push_struct().unwrap();
+    assert_eq!(args.pod(), Ok(Pod::Int(2)), "the sequence number");
+    assert_eq!(args.pod(), Ok(Pod::Id(param::ROUTE)));
+    assert_eq!(args.pod(), Ok(Pod::Int(0)), "from the first route");
+    // The node's Props alone do not move a card's volume.
+    assert_close(
+        &rig.audio.node(10).unwrap().volume.unwrap().channel_volumes,
+        &[0.5, 0.5],
+    );
+
+    // The card's answer: the route at v = 0.75 (linear 0.421875).
+    let louder = route_pod(3, 1, 1, props_pod(&[0.421_875, 0.421_875], false, &[3, 4]));
+    rig.daemon
+        .event(device, 1, param_event(param::ROUTE, 0, &louder));
+    rig.wait("the new volume", |_, audio| {
+        audio
+            .node(10)
+            .and_then(|node| node.volume)
+            .is_some_and(|volume| volume.channel_volumes[0] > 0.6)
+    });
+    assert_close(
+        &rig.audio.node(10).unwrap().volume.unwrap().channel_volumes,
+        &[0.75, 0.75],
+    );
+    assert!(
+        rig.changes().contains(&AudioChange::Volume(10)),
+        "{:?}",
+        rig.changes()
+    );
+}
+
+#[test]
 fn a_route_flip_forgets_the_old_routes() {
     let mut rig = rig();
     let (sink, device) = (rig.daemon.bound[&10], rig.daemon.bound[&20]);

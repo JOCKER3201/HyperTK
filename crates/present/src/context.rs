@@ -21,9 +21,9 @@ use hypertk_protocols::{
     linux_dmabuf_v1, linux_drm_syncobj_v1, presentation_time, single_pixel_buffer_v1, viewporter,
     wayland,
 };
-use hypertk_vk::{ContextOptions, DrmNode};
 use hypertk_wayland_client::{Connection, Interface, Proxy};
 use hyperwm_utils::memory::Sp;
+use hyperwm_vulkan::{ContextOptions, DrmNode};
 
 use crate::feedback::{Feedback, FeedbackBuilder, FormatTable};
 use crate::{Capabilities, DmabufFormat, Error};
@@ -288,13 +288,13 @@ impl PresentContext {
         self.inner.default_feedback.borrow().current().formats()
     }
 
-    /// Options for [`hypertk_vk::Context::new`] that select the main device
-    /// (with the pipeline cache under `$XDG_CACHE_HOME/hypertk/`).
+    /// Options for [`hyperwm_vulkan::Context::new`] that select the main
+    /// device (with the pipeline cache under `$XDG_CACHE_HOME/hypertk/`).
     pub fn vulkan_options(&self) -> ContextOptions {
         ContextOptions {
             application_name: "hypertk".into(),
             drm_node: self.main_device(),
-            pipeline_cache_path: hypertk_vk::default_pipeline_cache_path(),
+            pipeline_cache_path: default_pipeline_cache_path(),
             ..Default::default()
         }
     }
@@ -312,5 +312,48 @@ impl PresentContext {
                 .send_create_surface()
                 .expect("wl_compositor is alive for the context's lifetime"),
         )
+    }
+}
+
+/// HyperTK's pipeline cache file: `$XDG_CACHE_HOME/hypertk/pipeline-cache.bin`
+/// (`$HOME/.cache` without `XDG_CACHE_HOME`); `None` when neither names an
+/// absolute directory.
+pub(crate) fn default_pipeline_cache_path() -> Option<std::path::PathBuf> {
+    pipeline_cache_path_from(
+        std::env::var_os("XDG_CACHE_HOME").map(std::path::PathBuf::from),
+        std::env::var_os("HOME").map(std::path::PathBuf::from),
+    )
+}
+
+fn pipeline_cache_path_from(
+    xdg_cache_home: Option<std::path::PathBuf>,
+    home: Option<std::path::PathBuf>,
+) -> Option<std::path::PathBuf> {
+    let cache = xdg_cache_home
+        .filter(|path| path.is_absolute())
+        .or_else(|| {
+            home.filter(|path| path.is_absolute())
+                .map(|home| home.join(".cache"))
+        })?;
+    Some(cache.join("hypertk").join("pipeline-cache.bin"))
+}
+
+#[cfg(test)]
+mod pipeline_cache_tests {
+    use std::path::PathBuf;
+
+    use super::pipeline_cache_path_from;
+
+    #[test]
+    fn the_cache_lives_under_the_xdg_cache_directory() {
+        assert_eq!(
+            pipeline_cache_path_from(Some("/c".into()), Some("/h".into())),
+            Some(PathBuf::from("/c/hypertk/pipeline-cache.bin"))
+        );
+        assert_eq!(
+            pipeline_cache_path_from(Some("relative".into()), Some("/h".into())),
+            Some(PathBuf::from("/h/.cache/hypertk/pipeline-cache.bin"))
+        );
+        assert_eq!(pipeline_cache_path_from(None, None), None);
     }
 }

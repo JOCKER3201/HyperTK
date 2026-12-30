@@ -9,7 +9,7 @@
 use std::fmt;
 use std::io;
 
-use hypertk_vk::vk;
+use hyperwm_vulkan::vk;
 
 /// A failure of the demuxers (`container`).
 #[derive(Debug)]
@@ -106,7 +106,7 @@ impl std::error::Error for BitstreamError {}
 #[derive(Debug)]
 pub enum DecodeError {
     /// A Vulkan call failed.
-    Vulkan(hypertk_vk::Error),
+    Vulkan(hyperwm_vulkan::Error),
     /// The device has no queue family with `VK_QUEUE_VIDEO_DECODE_BIT_KHR`
     /// or lacks the video extensions.
     NoVideoDecode,
@@ -144,15 +144,15 @@ impl std::error::Error for DecodeError {
     }
 }
 
-impl From<hypertk_vk::Error> for DecodeError {
-    fn from(e: hypertk_vk::Error) -> DecodeError {
+impl From<hyperwm_vulkan::Error> for DecodeError {
+    fn from(e: hyperwm_vulkan::Error) -> DecodeError {
         DecodeError::Vulkan(e)
     }
 }
 
 impl From<vk::Result> for DecodeError {
     fn from(r: vk::Result) -> DecodeError {
-        DecodeError::Vulkan(hypertk_vk::Error::Vulkan(r))
+        DecodeError::Vulkan(hyperwm_vulkan::Error::Vk(r))
     }
 }
 
@@ -172,7 +172,7 @@ pub enum Error {
     /// Decoding.
     Decode(DecodeError),
     /// A Vulkan call of the player (conversion, outputs).
-    Vulkan(hypertk_vk::Error),
+    Vulkan(hyperwm_vulkan::Error),
     /// The subsurface output's presentation.
     Present(hypertk_present::Error),
     /// The scene output's textures.
@@ -232,15 +232,15 @@ impl From<DecodeError> for Error {
     }
 }
 
-impl From<hypertk_vk::Error> for Error {
-    fn from(e: hypertk_vk::Error) -> Error {
+impl From<hyperwm_vulkan::Error> for Error {
+    fn from(e: hyperwm_vulkan::Error) -> Error {
         Error::Vulkan(e)
     }
 }
 
 impl From<vk::Result> for Error {
     fn from(r: vk::Result) -> Error {
-        Error::Vulkan(hypertk_vk::Error::Vulkan(r))
+        Error::Vulkan(hyperwm_vulkan::Error::Vk(r))
     }
 }
 

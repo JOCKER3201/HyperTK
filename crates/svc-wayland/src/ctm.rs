@@ -1,31 +1,37 @@
 //! HyperTK, no upstream counterpart: colour transformation matrices per
-//! output, written from hyprland-ctm-control-v1 (the vendored XML is
-//! version 1; Hyprland 0.57.2 offers version 2, which adds a `blocked`
-//! event this crate cannot bind without the version 2 XML). Owner:
-//! svc-wayland-control.
+//! output, written from hyperwm-ctm-control-v1 (the vendored XML is
+//! version 2, which adds the `blocked` event; this crate binds versions 1
+//! and 2). Owner: svc-wayland-control.
 //!
-//! Hyprland 0.57.2's behaviour (`src/protocols/CTMControl.cpp`, read for
-//! behaviour): only the first client that binds the manager controls the
-//! CTMs; later managers are blocked and their requests ignored (version 2
-//! would say so with `blocked`). `set_ctm_for_output` stores a matrix per
+//! HyperWM's behaviour (`crates/compositor/src/protocols/ctm_control.rs`,
+//! read for behaviour): only the first client that binds the manager
+//! controls the CTMs; later managers are blocked and their requests are
+//! silently ignored. A manager bound at version 2 is told so with
+//! `blocked`: the handler logs it at info, destroys the manager (as the
+//! XML asks the client to) and from then on [`CtmControl::set`] and
+//! [`CtmControl::commit`] answer [`Error::Gone`]. A manager bound at
+//! version 1 is never told, so it stays "alive" and its requests are
+//! ignored without any sign. `set_ctm_for_output` stores a matrix per
 //! output; a component that is not finite or is negative is a protocol
 //! error (`invalid_matrix`) that ends the client, so [`CtmControl::set`]
 //! refuses it locally ([`Error::Invalid`]) and sends nothing. `commit`
 //! applies the stored matrices, and identity to every output without one
 //! (possibly animated, `render:ctm_animation`). Destroying the manager
-//! resets every output to identity. Colour inversion cannot be a CTM (it
-//! needs an offset); the shell keeps it in the screen shader.
+//! resets every output to identity (a blocked manager resets nothing).
+//! Colour inversion cannot be a CTM (it needs an offset); the shell keeps
+//! it in the screen shader.
 //!
 //! The components travel as `wl_fixed_t` (24.8 fixed point), so a component
 //! above [`Ctm::MAX_COMPONENT`] cannot be sent and [`CtmControl::set`]
 //! refuses it too.
 
+use std::cell::Cell;
 use std::fmt;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 
 use hypertk_protocols::GlobalList;
-use hypertk_protocols::hyprland_ctm_control_v1::{
-    CcHyprlandCtmControlManagerV1, HYPRLAND_CTM_CONTROL_MANAGER_V1_INTERFACE,
+use hypertk_protocols::hyperwm_ctm_control_v1::{
+    CcHyperwmCtmControlManagerV1, HYPERWM_CTM_CONTROL_MANAGER_V1_INTERFACE,
 };
 use hypertk_protocols::wayland::{CcWlOutput, WL_OUTPUT_INTERFACE};
 use hypertk_wayland_client::{Connection, Fixed, Proxy, Sp};
@@ -68,7 +74,7 @@ impl Ctm {
         Ctm(product)
     }
 
-    /// Whether Hyprland accepts it: every component finite and not
+    /// Whether HyperWM accepts it: every component finite and not
     /// negative.
     pub fn is_valid(&self) -> bool {
         self.0
@@ -102,7 +108,29 @@ fn flush(conn: &Connection) {
 
 struct Inner {
     conn: Connection,
-    manager: std::cell::RefCell<Option<Sp<CcHyprlandCtmControlManagerV1>>>,
+    manager: std::cell::RefCell<Option<Sp<CcHyperwmCtmControlManagerV1>>>,
+    /// Whether HyperWM sent `blocked`: another manager owns the CTMs.
+    blocked: Cell<bool>,
+}
+
+impl Inner {
+    /// Handles `blocked`: another client's manager owns the CTMs, so this
+    /// one is destroyed (the protocol asks for it) and every later request
+    /// is answered with [`Error::Gone`].
+    fn blocked(weak: &Weak<Inner>) {
+        let Some(inner) = weak.upgrade() else {
+            return;
+        };
+        log::info!(
+            "ctm: HyperWM blocked this CTM manager: another client holds the CTM manager, \
+             so no colour matrix can be set until that client releases it"
+        );
+        inner.blocked.set(true);
+        // The destroy request of a blocked manager resets nothing.
+        let blocked = inner.manager.borrow_mut().take();
+        drop(blocked);
+        flush(&inner.conn);
+    }
 }
 
 impl Drop for Inner {
@@ -127,22 +155,30 @@ impl fmt::Debug for CtmControl {
 }
 
 impl CtmControl {
-    /// Binds `hyprland_ctm_control_manager_v1` (`1`) on `conn`.
+    /// Binds `hyperwm_ctm_control_manager_v1` (`1..=2`) on `conn`. At
+    /// version 2 a `blocked` event ends the manager's use (see the module
+    /// docs).
     pub fn new(conn: &Connection, globals: &GlobalList) -> Result<CtmControl, Error> {
         if conn.get_error().is_some() {
             return Err(Error::Gone);
         }
-        let proxy = globals.bind(&HYPRLAND_CTM_CONTROL_MANAGER_V1_INTERFACE, 1..=1)?;
-        Ok(CtmControl {
-            inner: Rc::new(Inner {
-                conn: conn.clone(),
-                manager: std::cell::RefCell::new(Some(CcHyprlandCtmControlManagerV1::new(proxy))),
-            }),
-        })
+        let proxy = globals.bind(&HYPERWM_CTM_CONTROL_MANAGER_V1_INTERFACE, 1..=2)?;
+        let manager = CcHyperwmCtmControlManagerV1::new(proxy);
+        let inner = Rc::new(Inner {
+            conn: conn.clone(),
+            manager: std::cell::RefCell::new(None),
+            blocked: Cell::new(false),
+        });
+        let weak = Rc::downgrade(&inner);
+        manager.set_blocked(move |_| Inner::blocked(&weak));
+        *inner.manager.borrow_mut() = Some(manager);
+        Ok(CtmControl { inner })
     }
 
-    /// The manager, or [`Error::Gone`] once the connection is.
-    fn manager(&self) -> Result<Sp<CcHyprlandCtmControlManagerV1>, Error> {
+    /// The manager, or [`Error::Gone`] once the connection is gone or the
+    /// compositor blocked the manager (the reason is logged at info when
+    /// the event arrives and again at debug by a refused `commit`).
+    fn manager(&self) -> Result<Sp<CcHyperwmCtmControlManagerV1>, Error> {
         self.inner
             .manager
             .borrow()
@@ -193,6 +229,12 @@ impl CtmControl {
             Ok(manager) => {
                 manager.send_commit();
                 flush(&self.inner.conn);
+            }
+            Err(error) if self.inner.blocked.get() => {
+                log::debug!(
+                    "ctm: commit failed: {error} (HyperWM blocked the manager: another client \
+                     holds the CTM manager)"
+                );
             }
             Err(error) => log::debug!("ctm: commit failed: {error}"),
         }

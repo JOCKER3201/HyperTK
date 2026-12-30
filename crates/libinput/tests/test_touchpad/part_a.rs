@@ -2571,15 +2571,15 @@ fn touchpad_left_handed_clickpad_delayed() {
     });
 }
 
-// PORT: upstream guards this helper and the body of touchpad_left_handed_rotation with HAVE_LIBWACOM; libwacom
-// PORT: is not ported, so the test is ignored (an allowed exclusion) and keeps the libwacom body.
+// PORT: upstream guards this helper and the body of touchpad_left_handed_rotation with HAVE_LIBWACOM; the port
+// PORT: reads libwacom's data files, so the test runs where they are installed.
 fn touchpad_has_rotation(dev: &LitestDevice) -> bool {
     dev.evdev().get_id_vendor() == VENDOR_ID_WACOM as i32
 }
 
 #[test]
-#[ignore = "the test body only exists with HAVE_LIBWACOM (touchpad rotation of reversible Wacom tablets); libwacom is not ported"]
 fn touchpad_left_handed_rotation() {
+    litest_require_libwacom!();
     litest_for_each_device(LITEST_TOUCHPAD, LITEST_ANY, |dev| {
         let d = &dev.libinput_device();
         let li = &dev.libinput;

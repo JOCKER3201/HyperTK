@@ -617,7 +617,7 @@ impl TouchscreenRecognizer {
     }
 
     /// Drops the long press waiting for the resting finger, so the client
-    /// keeps its touch (HyperDE's `hl.dsp.cancel_long_press`). Returns
+    /// keeps its touch (HyperWM's `cancellongpress` dispatcher). Returns
     /// whether one was waiting.
     pub fn cancel_long_press(&mut self) -> bool {
         self.sequence.long_press.take().is_some()

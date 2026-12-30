@@ -19,7 +19,7 @@ use crate::nodes::TextureId;
 
 /// The transform the producer applied to the buffer contents
 /// (`wl_output.transform`; ext-image-copy-capture's `transform` event,
-/// hyprland-toplevel-export's and wlr-screencopy's `y_invert` flag =
+/// hyperwm-toplevel-export's and wlr-screencopy's `y_invert` flag =
 /// [`BufferTransform::Flipped180`]). The upright picture is the buffer with
 /// the inverse applied. Upright point `(s, t)` (normalised to `0..=1`) lies
 /// at buffer point `buffer_point(s, t)`, as wlroots 0.20's

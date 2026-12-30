@@ -1,19 +1,19 @@
 // HyperTK integration test, no upstream counterpart.
 //
 // The gallery (`hypertk-gallery`) end to end in the test rig: labwc
-// headless with Hyprland nested in it, a private bus, runtime directory
+// headless with HyperWM nested in it, a private bus, runtime directory
 // and HOME, two outputs (by default HTK-1 at 1280×720, scale 1, and HTK-2
 // at 1920×1080, scale 1.5). The tests run inside the rig:
 //
 // ```text
-// HYPERTK_RIG_HYPRLAND=/path/to/Hyprland cargo xtask rig run -- \
+// HYPERTK_RIG_HYPERWM=/path/to/hyperwm cargo xtask rig run -- \
 //   cargo test --offline -p hypertk-demo --test rig_gallery -- --ignored
 // ```
 //
 // (add `VK_DRIVER_FILES=<lavapipe's ICD>` in front to run the gallery on
 // Mesa's software device). Each test starts the gallery with only the
 // rig's variables, drives it with the rig's virtual pointer
-// (`hypertk-pointer`) and keyboard (`hypertk-keyboard`) and `hyprctl`,
+// (`hypertk-pointer`) and keyboard (`hypertk-keyboard`) and `hyperctl`,
 // and checks screenshots (`grim`) at known places against the design's
 // colours, plus the gallery's log. Expected values: the gallery's layout
 // constants (its design, `src/bin/hypertk-gallery/gallery.rs`), Material
@@ -117,7 +117,7 @@ fn rig_command(program: impl Into<OsString>) -> Command {
                 | "XDG_DATA_HOME"
                 | "XDG_STATE_HOME"
                 | "WAYLAND_DISPLAY"
-                | "HYPRLAND_INSTANCE_SIGNATURE"
+                | "HYPERWM_INSTANCE_SIGNATURE"
                 | "DBUS_SESSION_BUS_ADDRESS"
         ) || name.starts_with("VK_");
         if wanted {
@@ -132,7 +132,7 @@ fn require_rig() {
     for key in [
         "WAYLAND_DISPLAY",
         "XDG_RUNTIME_DIR",
-        "HYPRLAND_INSTANCE_SIGNATURE",
+        "HYPERWM_INSTANCE_SIGNATURE",
     ] {
         assert!(
             std::env::var_os(key).is_some(),
@@ -141,12 +141,12 @@ fn require_rig() {
     }
 }
 
-fn hyprctl(args: &[&str]) -> String {
-    let hyprctl = program("hyprctl", "HYPERTK_RIG_HYPRCTL").expect("hyprctl in PATH");
-    let output = rig_command(hyprctl).args(args).output().expect("hyprctl");
+fn hyperctl(args: &[&str]) -> String {
+    let hyperctl = program("hyperctl", "HYPERTK_RIG_HYPERCTL").expect("hyperctl in PATH");
+    let output = rig_command(hyperctl).args(args).output().expect("hyperctl");
     assert!(
         output.status.success(),
-        "hyprctl {args:?}: {}",
+        "hyperctl {args:?}: {}",
         String::from_utf8_lossy(&output.stderr)
     );
     String::from_utf8(output.stdout).expect("utf-8")
@@ -174,7 +174,7 @@ impl Output {
 
 fn outputs() -> Vec<Output> {
     let value: serde_json::Value =
-        serde_json::from_str(&hyprctl(&["monitors", "-j"])).expect("monitors JSON");
+        serde_json::from_str(&hyperctl(&["monitors", "-j"])).expect("monitors JSON");
     let mut outputs: Vec<Output> = value
         .as_array()
         .expect("an array")
@@ -498,7 +498,7 @@ fn run_helper(mut command: Command, what: &str) {
 }
 
 /// `hypertk-pointer` on `output` with `steps` (output-logical positions).
-/// The pointer enters first (Hyprland sends the enter on a motion), so
+/// The pointer enters first (HyperWM sends the enter on a motion), so
 /// every script starts with a wait and a move.
 fn pointer(output: &Output, steps: &[String]) {
     let (w, h) = output.logical();
@@ -629,7 +629,7 @@ fn workspace_cell(n: u32) -> (f64, f64) {
 }
 
 #[test]
-#[ignore = "needs the rig: HYPERTK_RIG_HYPRLAND=<Hyprland> cargo xtask rig run -- cargo test -p hypertk-demo --test rig_gallery -- --ignored"]
+#[ignore = "needs the rig: HYPERTK_RIG_HYPERWM=<hyperwm> cargo xtask rig run -- cargo test -p hypertk-demo --test rig_gallery -- --ignored"]
 fn colour_scheme_from_the_seed_image() {
     let _rig = rig_lock();
     require_rig();
@@ -647,7 +647,7 @@ fn colour_scheme_from_the_seed_image() {
 }
 
 #[test]
-#[ignore = "needs the rig: HYPERTK_RIG_HYPRLAND=<Hyprland> cargo xtask rig run -- cargo test -p hypertk-demo --test rig_gallery -- --ignored"]
+#[ignore = "needs the rig: HYPERTK_RIG_HYPERWM=<hyperwm> cargo xtask rig run -- cargo test -p hypertk-demo --test rig_gallery -- --ignored"]
 fn application_list_with_icons_scrolls_and_flings() {
     let _rig = rig_lock();
     require_rig();
@@ -753,7 +753,7 @@ fn application_list_with_icons_scrolls_and_flings() {
 }
 
 #[test]
-#[ignore = "needs the rig: HYPERTK_RIG_HYPRLAND=<Hyprland> cargo xtask rig run -- cargo test -p hypertk-demo --test rig_gallery -- --ignored"]
+#[ignore = "needs the rig: HYPERTK_RIG_HYPERWM=<hyperwm> cargo xtask rig run -- cargo test -p hypertk-demo --test rig_gallery -- --ignored"]
 fn text_input_typing_selection_copy_and_paste() {
     let _rig = rig_lock();
     require_rig();
@@ -793,7 +793,7 @@ fn text_input_typing_selection_copy_and_paste() {
         "{highlighted} selection pixels behind the text"
     );
 
-    // Copy, go to the end, paste: through Hyprland's data device.
+    // Copy, go to the end, paste: through HyperWM's data device.
     keyboard(&["key", "ctrl+c", "key", "End", "key", "ctrl+v"]);
     gallery.wait_for("the pasted text", |log| {
         log.contains(&format!("text: \"{typed}{typed}\""))
@@ -809,17 +809,14 @@ fn text_input_typing_selection_copy_and_paste() {
 }
 
 #[test]
-#[ignore = "needs the rig: HYPERTK_RIG_HYPRLAND=<Hyprland> cargo xtask rig run -- cargo test -p hypertk-demo --test rig_gallery -- --ignored"]
-fn workspace_indicator_follows_hyprctl_dispatch() {
+#[ignore = "needs the rig: HYPERTK_RIG_HYPERWM=<hyperwm> cargo xtask rig run -- cargo test -p hypertk-demo --test rig_gallery -- --ignored"]
+fn workspace_indicator_follows_hyperctl_dispatch() {
     let _rig = rig_lock();
     require_rig();
     install_fixtures();
     let output = output_with_scale(false);
     // The gallery's output gets the focus, so the dispatch acts on it.
-    hyprctl(&[
-        "dispatch",
-        &format!("hl.dsp.focus({{ monitor = \"{}\" }})", output.name),
-    ]);
+    hyperctl(&["dispatch", &format!("focusmonitor {}", output.name)]);
     let original = outputs()
         .into_iter()
         .find(|o| o.name == output.name)
@@ -849,11 +846,8 @@ fn workspace_indicator_follows_hyprctl_dispatch() {
         SURFACE_CONTAINER_HIGHEST,
     );
 
-    // `hyprctl dispatch workspace N` in Hyprland 0.57's Lua syntax.
-    hyprctl(&[
-        "dispatch",
-        &format!("hl.dsp.focus({{ workspace = {target} }})"),
-    ]);
+    // `hyperctl dispatch workspace N`, HyperWM's classic dispatch syntax.
+    hyperctl(&["dispatch", &format!("workspace {target}")]);
     gallery.wait_for("the new workspace", |log| {
         log.contains(&format!("workspace: active {target}"))
     });
@@ -864,10 +858,7 @@ fn workspace_indicator_follows_hyprctl_dispatch() {
         let (x, y) = workspace_cell(original);
         shot.expect("the old cell", x, y, SURFACE_CONTAINER_HIGHEST);
     }
-    hyprctl(&[
-        "dispatch",
-        &format!("hl.dsp.focus({{ workspace = {original} }})"),
-    ]);
+    hyperctl(&["dispatch", &format!("workspace {original}")]);
     gallery.wait_for("the way back", |log| {
         log.matches(&format!("workspace: active {original}"))
             .count()
@@ -876,7 +867,7 @@ fn workspace_indicator_follows_hyprctl_dispatch() {
 }
 
 #[test]
-#[ignore = "needs the rig: HYPERTK_RIG_HYPRLAND=<Hyprland> cargo xtask rig run -- cargo test -p hypertk-demo --test rig_gallery -- --ignored"]
+#[ignore = "needs the rig: HYPERTK_RIG_HYPERWM=<hyperwm> cargo xtask rig run -- cargo test -p hypertk-demo --test rig_gallery -- --ignored"]
 fn popup_opens_on_click_and_closes_on_click_outside() {
     let _rig = rig_lock();
     require_rig();
@@ -926,7 +917,7 @@ fn motion_samples(log: &str) -> Vec<(f64, f64, f64)> {
 }
 
 #[test]
-#[ignore = "needs the rig: HYPERTK_RIG_HYPRLAND=<Hyprland> cargo xtask rig run -- cargo test -p hypertk-demo --test rig_gallery -- --ignored"]
+#[ignore = "needs the rig: HYPERTK_RIG_HYPERWM=<hyperwm> cargo xtask rig run -- cargo test -p hypertk-demo --test rig_gallery -- --ignored"]
 fn behaviors_and_a_spring_across_frames() {
     let _rig = rig_lock();
     require_rig();
@@ -1044,7 +1035,7 @@ fn behaviors_and_a_spring_across_frames() {
 }
 
 #[test]
-#[ignore = "needs the rig: HYPERTK_RIG_HYPRLAND=<Hyprland> cargo xtask rig run -- cargo test -p hypertk-demo --test rig_gallery -- --ignored"]
+#[ignore = "needs the rig: HYPERTK_RIG_HYPERWM=<hyperwm> cargo xtask rig run -- cargo test -p hypertk-demo --test rig_gallery -- --ignored"]
 fn fractional_scale_output() {
     let _rig = rig_lock();
     require_rig();
@@ -1081,7 +1072,7 @@ fn fractional_scale_output() {
 }
 
 #[test]
-#[ignore = "needs the rig: HYPERTK_RIG_HYPRLAND=<Hyprland> cargo xtask rig run -- cargo test -p hypertk-demo --test rig_gallery -- --ignored"]
+#[ignore = "needs the rig: HYPERTK_RIG_HYPERWM=<hyperwm> cargo xtask rig run -- cargo test -p hypertk-demo --test rig_gallery -- --ignored"]
 fn session_lock_and_unlock() {
     let _rig = rig_lock();
     require_rig();
@@ -1211,7 +1202,7 @@ fn describe(bus: &zbus::blocking::Connection, root: &Object) -> Vec<(String, u32
 }
 
 #[test]
-#[ignore = "needs the rig: HYPERTK_RIG_HYPRLAND=<Hyprland> cargo xtask rig run -- cargo test -p hypertk-demo --test rig_gallery -- --ignored"]
+#[ignore = "needs the rig: HYPERTK_RIG_HYPERWM=<hyperwm> cargo xtask rig run -- cargo test -p hypertk-demo --test rig_gallery -- --ignored"]
 fn accessibility_tree_on_the_rig_bus() {
     let _rig = rig_lock();
     require_rig();

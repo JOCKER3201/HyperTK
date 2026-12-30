@@ -29,6 +29,14 @@
 //!
 //! The model's key of a screen is its `wl_output` global name. Every getter
 //! is tracked.
+//!
+//! In embedded mode (docs/EMBEDDED.md section 5.9) the screens come from the
+//! compositor's `OutputInfo`s instead: the snapshot's enabled outputs, then
+//! `OutputAdded`, `OutputChanged` and `OutputRemoved`, with the same values
+//! (name, description, make, model, logical geometry, scale, mode, refresh,
+//! transform, physical size) plus the HDR fields
+//! ([`Screen::color_description`], [`Screen::hdr`]); the model's key is the
+//! output id.
 
 use std::cell::{Cell, OnceCell, RefCell};
 use std::rc::{Rc, Weak};
@@ -40,6 +48,9 @@ use hypertk_protocols::xdg_output_unstable_v1::{
     CcZxdgOutputManagerV1, CcZxdgOutputV1, ZXDG_OUTPUT_MANAGER_V1_INTERFACE,
 };
 use hypertk_wayland_client::{Connection, Proxy, Sp};
+use hyperwm_embed::OutputId;
+use hyperwm_embed::color::{ColorDescription, HdrMetadata};
+use hyperwm_embed::output::OutputInfo;
 
 use crate::app::App;
 use crate::model::{ListModel, Model, ModelChange, ModelKey};
@@ -111,6 +122,61 @@ struct ScreenData {
     integer_scale: i32,
     logical_position: Option<(i32, i32)>,
     logical_size: Option<(i32, i32)>,
+    /// Embedded mode: what only the compositor's `OutputInfo` tells.
+    embedded: Option<EmbeddedOutput>,
+}
+
+/// The parts of an embedded screen that the Wayland protocols do not carry.
+#[derive(Clone, PartialEq, Debug)]
+struct EmbeddedOutput {
+    id: OutputId,
+    scale: f64,
+    color: ColorDescription,
+    hdr: Option<HdrMetadata>,
+}
+
+impl ScreenData {
+    /// The data of an embedded screen.
+    fn from_output(info: &OutputInfo) -> ScreenData {
+        let mode = info.mode.unwrap_or_default();
+        let scale = if info.scale.is_finite() && info.scale > 0.0 {
+            info.scale
+        } else {
+            1.0
+        };
+        ScreenData {
+            wl_name: Some(info.name.clone()),
+            wl_description: Some(info.description.clone()),
+            xdg_name: None,
+            xdg_description: None,
+            make: info.make.clone(),
+            model: info.model.clone(),
+            physical_size_mm: info.physical_size_mm,
+            transform: OutputTransform::from_protocol(info.transform as u32),
+            mode_size: (mode.width, mode.height),
+            refresh_mhz: i32::try_from(mode.refresh_mhz).unwrap_or(i32::MAX),
+            integer_scale: scale.ceil() as i32,
+            logical_position: Some((
+                info.position.x.round() as i32,
+                info.position.y.round() as i32,
+            )),
+            logical_size: Some((
+                info.logical_size.width.round() as i32,
+                info.logical_size.height.round() as i32,
+            )),
+            embedded: Some(EmbeddedOutput {
+                id: info.id,
+                scale,
+                color: info.color,
+                hdr: info.hdr,
+            }),
+        }
+    }
+}
+
+/// The model key of an embedded screen (its output id).
+fn embedded_key(id: OutputId) -> u32 {
+    u32::try_from(id.0).unwrap_or(u32::MAX)
 }
 
 impl ScreenData {
@@ -153,6 +219,9 @@ impl ScreenData {
     }
 
     fn scale(&self) -> f64 {
+        if let Some(embedded) = &self.embedded {
+            return embedded.scale;
+        }
         match self.logical_size {
             Some((logical_width, _)) if logical_width > 0 && self.mode_size.0 > 0 => {
                 fractional_scale(self.transformed_mode().0, logical_width)
@@ -233,6 +302,29 @@ impl Screen {
         self.inner.data.with(|d| d.physical_size_mm)
     }
 
+    /// Embedded only: how the output interprets pixel values (sRGB, or
+    /// PQ/BT.2020 in HDR mode), from `OutputInfo::color`; `None` with the
+    /// client backend (docs/EMBEDDED.md section 5.9).
+    pub fn color_description(&self) -> Option<ColorDescription> {
+        self.inner
+            .data
+            .with(|d| d.embedded.as_ref().map(|e| e.color))
+    }
+
+    /// Embedded only: the output's HDR metadata (`OutputInfo::hdr`) when it
+    /// is HDR-capable; `None` otherwise and with the client backend (section
+    /// 5.9).
+    pub fn hdr(&self) -> Option<HdrMetadata> {
+        self.inner
+            .data
+            .with(|d| d.embedded.as_ref().and_then(|e| e.hdr))
+    }
+
+    /// Embedded mode: the compositor's output.
+    pub(crate) fn output_id(&self) -> Option<OutputId> {
+        crate::reactive::untracked(|| self.inner.data.with(|d| d.embedded.as_ref().map(|e| e.id)))
+    }
+
     /// The position and size in the compositor's logical space.
     pub fn logical_geometry(&self) -> Rect {
         self.inner.data.with(ScreenData::logical_geometry)
@@ -297,7 +389,8 @@ impl Screen {
 type Observer = Rc<dyn Fn(&ModelChange)>;
 
 struct ScreensInner {
-    conn: Connection,
+    /// `None` in embedded mode.
+    conn: Option<Connection>,
     xdg_manager: Option<Sp<CcZxdgOutputManagerV1>>,
     /// Every bound output in announcement order, complete or not.
     all: RefCell<Vec<Screen>>,
@@ -331,7 +424,7 @@ impl Screens {
         let added = Signal::new();
         let removed = Signal::new();
         let inner = Rc::new(ScreensInner {
-            conn: conn.clone(),
+            conn: Some(conn.clone()),
             xdg_manager,
             all: RefCell::new(Vec::new()),
             list: Prop::new(Vec::new()),
@@ -391,6 +484,85 @@ impl Screens {
     /// The screen of that name (tracked).
     pub fn by_name(&self, name: &str) -> Option<Screen> {
         self.list().into_iter().find(|s| s.name() == name)
+    }
+
+    /// The screens of an embedded app: the enabled ones of `outputs` (the
+    /// snapshot's), kept current by [`Screens::output_changed`] and
+    /// [`Screens::output_removed`].
+    pub(crate) fn new_embedded(outputs: &[OutputInfo]) -> Screens {
+        let added = Signal::new();
+        let removed = Signal::new();
+        let inner = Rc::new(ScreensInner {
+            conn: None,
+            xdg_manager: None,
+            all: RefCell::new(Vec::new()),
+            list: Prop::new(Vec::new()),
+            observers: RefCell::new(Vec::new()),
+            next_observer: Cell::new(0),
+            model: OnceCell::new(),
+            added: added.clone(),
+            removed: removed.clone(),
+        });
+        let screens = Screens {
+            added,
+            removed,
+            inner,
+        };
+        for info in outputs {
+            screens.output_changed(info);
+        }
+        screens
+    }
+
+    /// Embedded mode: an output was added or changed (`OutputAdded`,
+    /// `OutputChanged`). A disabled output leaves the model.
+    pub(crate) fn output_changed(&self, info: &OutputInfo) {
+        if !info.enabled {
+            self.output_removed(info.id);
+            return;
+        }
+        let key = embedded_key(info.id);
+        let existing = self
+            .inner
+            .all
+            .borrow()
+            .iter()
+            .find(|s| s.inner.global_name == key)
+            .cloned();
+        let screen = existing.unwrap_or_else(|| {
+            let screen = Screen {
+                inner: Rc::new(ScreenInner {
+                    global_name: key,
+                    output: RefCell::new(None),
+                    xdg: RefCell::new(None),
+                    pending: RefCell::new(ScreenData::default()),
+                    data: Prop::new(ScreenData::default()),
+                    connected: Prop::new(true),
+                    wl_done: Cell::new(true),
+                    xdg_done: Cell::new(true),
+                    needs_xdg_done: Cell::new(false),
+                    in_model: Cell::new(false),
+                }),
+            };
+            self.inner.all.borrow_mut().push(screen.clone());
+            screen
+        });
+        *screen.inner.pending.borrow_mut() = ScreenData::from_output(info);
+        ScreensInner::done(&self.inner, &screen.inner);
+    }
+
+    /// Embedded mode: an output went away (`OutputRemoved`).
+    pub(crate) fn output_removed(&self, id: OutputId) {
+        ScreensInner::remove(&self.inner, embedded_key(id));
+    }
+
+    /// Embedded mode: the screen of an output (untracked).
+    pub(crate) fn by_output(&self, id: OutputId) -> Option<Screen> {
+        self.inner
+            .list
+            .get_untracked()
+            .into_iter()
+            .find(|s| s.output_id() == Some(id))
     }
 }
 
@@ -524,7 +696,8 @@ impl ScreensInner {
             *screen.inner.xdg.borrow_mut() = Some(xdg);
         }
         this.all.borrow_mut().push(screen);
-        if let Err(e) = this.conn.flush()
+        if let Some(conn) = &this.conn
+            && let Err(e) = conn.flush()
             && e.kind() != std::io::ErrorKind::WouldBlock
         {
             log::warn!("binding an output: {e}");

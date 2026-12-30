@@ -58,7 +58,7 @@ use std::collections::HashMap;
 use std::os::fd::OwnedFd;
 use std::time::Duration;
 
-use hypertk_vk::vk;
+use hyperwm_vulkan::vk;
 
 use crate::decode::{OutputPicture, SemaphorePoint, VideoDevice};
 use crate::error::Error;
@@ -1589,6 +1589,12 @@ impl Drop for Converter {
                 }
             }
         }
+        // Pictures can outlive the converter (pooled, held by a shared output, or waiting in the device's deferred
+        // destruction) and still name its timeline as a release point. Every value of it has passed (waited above),
+        // so the device forgets those points before the timeline is destroyed below: the deferred destruction would
+        // otherwise query a destroyed semaphore (a use after free in the driver) and the next decode into a pooled
+        // picture would wait on it.
+        device.forget_semaphore(self.timeline);
         for (_, item) in std::mem::take(&mut self.retired) {
             match item {
                 Retired::Buffer(buffer) => buffer.destroy(&device),
@@ -1674,7 +1680,7 @@ fn all_stages() -> vk::ShaderStageFlags {
 }
 
 fn shader_module(
-    device: &hypertk_vk::ash::Device,
+    device: &hyperwm_vulkan::ash::Device,
     module: &hypertk_shaders::ShaderModule,
 ) -> Result<vk::ShaderModule, Error> {
     let info = vk::ShaderModuleCreateInfo::default().code(module.spirv);
@@ -1683,7 +1689,7 @@ fn shader_module(
 }
 
 fn create_graphics_pipeline(
-    device: &hypertk_vk::ash::Device,
+    device: &hyperwm_vulkan::ash::Device,
     layout: vk::PipelineLayout,
     vert: vk::ShaderModule,
     frag: vk::ShaderModule,
@@ -1741,7 +1747,7 @@ fn create_graphics_pipeline(
 }
 
 fn create_compute_pipeline(
-    device: &hypertk_vk::ash::Device,
+    device: &hyperwm_vulkan::ash::Device,
     layout: vk::PipelineLayout,
     module: vk::ShaderModule,
 ) -> Result<vk::Pipeline, Error> {
@@ -1764,7 +1770,7 @@ fn create_compute_pipeline(
 /// plane images to `TRANSFER_DST_OPTIMAL`, one copy per plane, the plane
 /// images to `SHADER_READ_ONLY_OPTIMAL`.
 fn record_plane_copy(
-    device: &hypertk_vk::ash::Device,
+    device: &hyperwm_vulkan::ash::Device,
     cmd: vk::CommandBuffer,
     picture: &OutputPicture,
     luma: vk::Image,
@@ -1878,7 +1884,7 @@ fn record_plane_copy(
 
 /// A buffer memory barrier.
 fn buffer_barrier(
-    device: &hypertk_vk::ash::Device,
+    device: &hyperwm_vulkan::ash::Device,
     cmd: vk::CommandBuffer,
     buffer: vk::Buffer,
     src_stage: vk::PipelineStageFlags2,

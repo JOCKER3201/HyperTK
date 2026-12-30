@@ -24,14 +24,36 @@ use std::thread;
 use std::time::Duration;
 
 use hypertk_present::Frame;
+use hypertk_present::drm::RenderNode;
 use hypertk_protocols::{
     fractional_scale_v1, linux_dmabuf_v1, linux_drm_syncobj_v1, presentation_time, viewporter,
     wayland,
 };
-use hypertk_vk::{Context, DrmDevice, Syncobj, vk};
+use hyperwm_vulkan::{Context, DrmSyncobjTimeline as Syncobj, vk};
 use hyperwm_wayland_server::protocol::WL_CALLBACK_INTERFACE;
 use hyperwm_wayland_server::shm::ShmPool;
 use hyperwm_wayland_server::{Client, Display, Global, RawArgument, Resource};
+
+/// Points this process's Vulkan loader at lavapipe alone, as
+/// `hypertk_render::testing::select_driver` does for the other crates
+/// (docs/EMBEDDED.md section 3.5): `HYPERTK_TEST_VK_ICD` names the lavapipe
+/// ICD file when it is set and `HYPERWM_TEST_VK_ICD` is not. Returns whether
+/// lavapipe was found.
+///
+/// # Safety
+///
+/// Changes the environment: call it first in `main`, before any other
+/// thread exists.
+pub unsafe fn use_lavapipe() -> bool {
+    if std::env::var_os(hyperwm_vulkan::testing::ICD_OVERRIDE_VARIABLE).is_none()
+        && let Some(icd) = std::env::var_os("HYPERTK_TEST_VK_ICD")
+    {
+        // SAFETY: the caller guarantees that no other thread exists.
+        unsafe { std::env::set_var(hyperwm_vulkan::testing::ICD_OVERRIDE_VARIABLE, icd) };
+    }
+    // SAFETY: as above.
+    unsafe { hyperwm_vulkan::testing::use_lavapipe() }
+}
 
 /// The refresh period the test compositor reports.
 pub const REFRESH_NS: u32 = 16_666_667;
@@ -170,7 +192,7 @@ struct Server {
     config: Config,
     events: mpsc::Sender<Event>,
     surface: RefCell<SurfaceState>,
-    drm: Option<DrmDevice>,
+    drm: Option<RenderNode>,
 }
 
 impl Server {
@@ -292,7 +314,7 @@ fn commit(server: &Rc<Server>, surface: &Resource) {
     let release = s.release.take();
     let acquire_signalled = acquire.as_ref().map(|(timeline, point)| {
         timeline
-            .wait(*point, Some(Duration::from_secs(5)), true)
+            .wait(*point, Some(Duration::from_secs(5)))
             .expect("wait for the acquire point")
     });
 
@@ -670,7 +692,7 @@ fn create_globals(display: &Display, server: &Rc<Server>) -> Vec<Global> {
                                 let id = args.new_id();
                                 let fd = args.fd();
                                 srv.send(Event::ImportTimeline);
-                                let syncobj = Syncobj::import(srv.drm.as_ref().expect("render node"), fd.as_fd())
+                                let syncobj = Syncobj::import(srv.drm.as_ref().expect("render node").fd(), fd.as_fd())
                                     .expect("import the client's timeline");
                                 let object = Resource::create(
                                     &client,
@@ -840,7 +862,7 @@ impl TestServer {
                 let drm = config
                     .syncobj_node
                     .as_ref()
-                    .map(|p| DrmDevice::open_path(p).expect("open the render node"));
+                    .map(|p| RenderNode::open_path(p).expect("open the render node"));
                 let server = Rc::new(Server {
                     config,
                     events: tx,
@@ -914,7 +936,7 @@ pub fn watchdog(name: &'static str, seconds: u64) -> Arc<AtomicBool> {
 /// Clears the frame's image to `color` and signals its semaphore.
 pub fn render(ctx: &Context, frame: &Frame, color: [f32; 4]) {
     let device = ctx.device();
-    let pool = hypertk_vk::CommandPool::new(ctx, ctx.graphics_queue().family()).expect("pool");
+    let pool = hyperwm_vulkan::CommandPool::new(ctx, ctx.graphics_queue().family()).expect("pool");
     let cmd = pool.allocate().expect("command buffer");
     let range = vk::ImageSubresourceRange {
         aspect_mask: vk::ImageAspectFlags::COLOR,
@@ -968,7 +990,7 @@ pub fn render(ctx: &Context, frame: &Frame, color: [f32; 4]) {
         .command_buffer_infos(&cmds)
         .wait_semaphore_infos(&wait)
         .signal_semaphore_infos(&signal)];
-    let fence = hypertk_vk::Fence::new(ctx, false).unwrap();
+    let fence = hyperwm_vulkan::Fence::new(ctx, false).unwrap();
     ctx.graphics_queue()
         .submit(&submit, fence.raw)
         .expect("submit");

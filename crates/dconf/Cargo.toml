@@ -16,5 +16,4 @@ hypertk-gvdb.workspace = true
 log.workspace = true
 quick-xml.workspace = true
 rustix.workspace = true
-serde_json.workspace = true
 zbus.workspace = true
